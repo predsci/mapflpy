@@ -21,18 +21,18 @@ def _assert_same_traces(a, b) -> None:
 def test_concurrent_tracing_from_python_threads_matches_serial(make_tracer, coarse_fields,
                                                                tilted_fields, lps):
     fields = (coarse_fields, tilted_fields)
-    tracers = [make_tracer(fields[i % 2], num_threads=2) for i in range(4)]
+    tracers = [make_tracer(fields[i % 2], num_threads=2) for i in range(8)]
     serial = {
         (i % 2, name): getattr(make_tracer(fields[i % 2]), name)(lps, buffer_size=_BUFFER)
         for i in range(2) for name in ("trace_fwd", "trace_bwd")
     }
 
     def work(index: int):
-        tracer = tracers[index % 4]
+        tracer = tracers[index]
         results = []
         for repeat in range(6):
             name = "trace_fwd" if (index + repeat) % 2 else "trace_bwd"
-            results.append(((index % 4) % 2, name, getattr(tracer, name)(lps, buffer_size=_BUFFER)))
+            results.append((index % 2, name, getattr(tracer, name)(lps, buffer_size=_BUFFER)))
         return results
 
     with ThreadPoolExecutor(max_workers=8) as pool:
