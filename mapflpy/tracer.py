@@ -867,6 +867,8 @@ class _Tracer(MutableMapping, ABC):
         """
         Perform fieldline tracing from launch points.
 
+        The direction is the one stored by :meth:`set_tracing_direction`.
+
         Parameters
         ----------
         launch_points : Arraylike | None, optional
@@ -900,11 +902,45 @@ class _Tracer(MutableMapping, ABC):
             - t (co-latitude) is in radians,
             - p (longitude) is in radians.
         """
+        return self._trace_directed(None, launch_points, buffer_size, **kwargs)
+
+    def _trace_directed(self,
+                        direction: int | None,
+                        launch_points: Optional[ArrayLike] = None,
+                        buffer_size: int = DEFAULT_BUFFER_SIZE,
+                        **kwargs: Any
+                        ) -> Traces:
+        """
+        Trace from launch points in a direction fixed by the caller.
+
+        Parameters
+        ----------
+        direction : int | None
+            ``+1`` (forward), ``-1`` (backward) or ``None`` to use the stored direction flags.
+        launch_points : Arraylike | None, optional
+            Array of shape (3, N) for r, t, p coordinates. If None, uses defaults.
+        buffer_size : int
+            Maximum number of steps per fieldline.
+        **kwargs
+            Extra arguments passed to default launch point generator if ``launch_points`` is None.
+
+        Returns
+        -------
+        Traces
+            Structured container with the traced fieldlines.
+
+        Raises
+        ------
+        ValueError
+            See :meth:`trace`.
+        RuntimeError
+            If the tracer is closed.
+        """
         lps = self._parse_launch_points(launch_points, **kwargs)
         self._check_trace_request(lps, buffer_size)
         if self._stale:
             self._run()
-        return self._trace(lps, buffer_size)
+        return self._trace(lps, buffer_size, direction)
 
     def trace_fwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
@@ -919,7 +955,7 @@ class _Tracer(MutableMapping, ABC):
         :meth:`set_tracing_direction`
         """
         self.set_tracing_direction('f')
-        return self.trace(*args, **kwargs)
+        return self._trace_directed(1, *args, **kwargs)
 
     def trace_bwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
@@ -934,7 +970,7 @@ class _Tracer(MutableMapping, ABC):
         :meth:`set_tracing_direction`
         """
         self.set_tracing_direction('b')
-        return self.trace(*args, **kwargs)
+        return self._trace_directed(-1, *args, **kwargs)
 
     def trace_fbwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
@@ -969,9 +1005,14 @@ class _Tracer(MutableMapping, ABC):
     @abstractmethod
     def _trace(self,
                lps: ArrayType,
-               buff: int
+               buff: int,
+               direction: int | None = None
                ) -> Traces:
-        """Perform fieldline tracing for the (3, N) launch points `lps`."""
+        """
+        Perform fieldline tracing for the (3, N) launch points `lps`.
+
+        `direction` is ``+1``, ``-1`` or ``None`` (derive it from the stored direction flags).
+        """
 
 
 class Tracer(_Tracer):
@@ -1046,7 +1087,11 @@ class Tracer(_Tracer):
 
     One :class:`Tracer` must not be reconfigured (parameters, fields, :meth:`run`,
     :meth:`close`) from one thread while another thread is tracing with it. Different
-    instances can be used from different threads freely.
+    instances can be used from different threads freely. The directional methods
+    :meth:`~mapflpy.tracer._Tracer.trace_fwd`, :meth:`~mapflpy.tracer._Tracer.trace_bwd` and
+    :meth:`~mapflpy.tracer._Tracer.trace_fbwd` may also be called on one instance from several
+    threads and each uses the direction it was asked for; plain
+    :meth:`~mapflpy.tracer._Tracer.trace` follows the stored direction.
 
     Tracers with scalar integration (``integrate_along_fl_`` or ``max_along_fl_``) use
     process-wide ``mapfl`` state, so their traces run one at a time; all other traces from
@@ -1463,7 +1508,8 @@ class Tracer(_Tracer):
 
     def _trace(self,
                lps: ArrayLike,
-               buff: int) -> Traces:
+               buff: int,
+               direction: int | None = None) -> Traces:
         """
         Run fieldline tracing from a set of launch points.
 
@@ -1474,6 +1520,9 @@ class Tracer(_Tracer):
             Each column corresponds to a (r, t, p) coordinate.
         buff : int
             Maximum number of steps for each fieldline trace.
+        direction : int | None, optional
+            ``+1`` (forward) or ``-1`` (backward). ``None`` derives it from the stored direction
+            flags. Default is ``None``.
 
         Returns
         -------
@@ -1496,8 +1545,9 @@ class Tracer(_Tracer):
         shared mode.
         """
         self._require_open()
-        params = self._mapfl_params
-        direction = 1 if params['trace_fwd_'] and not params['trace_bwd_'] else -1
+        if direction is None:
+            params = self._mapfl_params
+            direction = 1 if params['trace_fwd_'] and not params['trace_bwd_'] else -1
         result = None
         if not self._integrating:
             with _LOCK.shared():
@@ -1738,7 +1788,8 @@ class TracerMP(_Tracer):
     @check_process_state
     def _trace(self,
                lps: NDArray[np.float64],
-               buff: int):
+               buff: int,
+               direction: int | None = None):
         """
         Send trace request to the subprocess.
 
@@ -1752,5 +1803,8 @@ class TracerMP(_Tracer):
             Launch points array in shape (3, N), Fortran-ordered.
         buff : int
             Maximum number of steps in each trace.
+        direction : int | None, optional
+            Ignored; the subprocess reads the direction from the stored parameters.
+            Default is ``None``.
         """
         self._parent.send(("trace", lps, buff))

@@ -62,7 +62,11 @@ A few rules keep this safe:
 
 - Different instances can be used from different threads freely. One instance must not be reconfigured
   (parameters, fields, :meth:`~mapflpy.tracer._Tracer.run`, :meth:`~mapflpy.tracer.Tracer.close`) from one
-  thread while another thread is tracing with it.
+  thread while another thread is tracing with it. The directional methods
+  (:meth:`~mapflpy.tracer._Tracer.trace_fwd`, :meth:`~mapflpy.tracer._Tracer.trace_bwd`,
+  :meth:`~mapflpy.tracer._Tracer.trace_fbwd`) may be called on one instance from several threads and each
+  returns the direction it was asked for. Plain :meth:`~mapflpy.tracer._Tracer.trace` follows the stored
+  direction, so do not mix it with directional calls from other threads.
 - When several Python threads trace at once, give each tracer a small ``num_threads`` (for example ``1``)
   so the threads do not oversubscribe the cores.
 - Tracers that integrate a scalar field (``integrate_along_fl_`` or ``max_along_fl_``) use process-wide
