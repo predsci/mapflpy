@@ -906,7 +906,7 @@ class _Tracer(MutableMapping, ABC):
             self._run()
         return self._trace(lps, buffer_size)
 
-    def trace_fwd(self, *args, **kwargs):
+    def trace_fwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
         Perform forward fieldline tracing from launch points.
 
@@ -921,7 +921,7 @@ class _Tracer(MutableMapping, ABC):
         self.set_tracing_direction('f')
         return self.trace(*args, **kwargs)
 
-    def trace_bwd(self, *args, **kwargs):
+    def trace_bwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
         Perform backward fieldline tracing from launch points.
 
@@ -936,7 +936,7 @@ class _Tracer(MutableMapping, ABC):
         self.set_tracing_direction('b')
         return self.trace(*args, **kwargs)
 
-    def trace_fbwd(self, *args, **kwargs):
+    def trace_fbwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
         Perform fieldline tracing in both forward and backward directions.
 
