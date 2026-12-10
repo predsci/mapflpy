@@ -89,7 +89,8 @@ build = [
 ]
 test = [
   "pytest>=8.4.0",
-  "pytest-cov"
+  "pytest-cov",
+  "scipy"
 ]
 types = [
   "mypy>=1.15"
