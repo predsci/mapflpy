@@ -1,0 +1,3 @@
+[submodule "extern/MapFL"]
+	path = extern/MapFL
+	url = https://github.com/predsci/MapFL

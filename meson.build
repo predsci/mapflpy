@@ -65,11 +65,8 @@ if not hdf5f_hl.found()
   hdf5f_hl = cc.find_library('hdf5hl_fortran', dirs : _hdf5_dirs, required : true)
 endif
 
-# Optional: OpenMP
-# omp_dep = dependency('openmp', required : false)
-# if omp_dep.found()
-#   deps += omp_dep
-# endif
+# ---- OpenMP (required: trace_batch parallelizes over field lines)
+omp_dep = dependency('openmp', language : 'fortran', required : true)
 
 # ---- F2PY codegen as a tracked build step
 f2py_wrapped = custom_target(
@@ -91,8 +88,8 @@ py.extension_module(
   'mapflpy_fortran',
   [
     'src/mapflpy_fortran.f90',
-    'src/mapfl/psi_io.f90',
-    'src/mapfl/mapfl.f',
+    'extern/MapFL/src/psi_io.f90',
+    'extern/MapFL/src/mapfl.f',
     f2py_wrapped[0],
     f2py_wrapped[1],
     fortranobject_c,
@@ -105,6 +102,7 @@ py.extension_module(
     hdf5_c,
     hdf5f,
     hdf5f_hl,
+    omp_dep,
   ],
   subdir  : 'mapflpy/fortran',
   install : true,
