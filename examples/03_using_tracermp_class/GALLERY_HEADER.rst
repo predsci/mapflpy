@@ -1,7 +1,7 @@
 Using the TracerMP Class
 ========================
 
-.. deprecated:: 1.4.0
+.. deprecated:: 2.0.0
     The :class:`~mapflpy.tracer.TracerMP` class is deprecated and emits a :py:class:`DeprecationWarning`
     when created. Use :class:`~mapflpy.tracer.Tracer`, which supports any number of instances in one
     process and OpenMP threading (see :ref:`sphx_glr_gallery_02_using_tracer_class_p05_multiple_tracers.py`).

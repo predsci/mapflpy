@@ -26,7 +26,7 @@ Key interfaces:
    - one or more tracing calls are performed on a set of launch points (with or without additional post-processing logic),
    - and, lastly, the tracing object(s) is closed and the resultant traces are returned.
 
-.. deprecated:: 1.4.0
+.. deprecated:: 2.0.0
    The ``timeout`` and ``context`` options (formerly passed on to
    :class:`~mapflpy.tracer.TracerMP`) are ignored. They remain in the signatures, and a
    :py:class:`DeprecationWarning` is emitted when they are passed.
@@ -83,7 +83,7 @@ def _warn_ignored_options(**passed: object) -> None:
     names = [name for name in _IGNORED_OPTIONS if passed.get(name, _UNSET) is not _UNSET]
     if names:
         msg = (f"{' and '.join(repr(n) for n in names)} {'is' if len(names) == 1 else 'are'} "
-               "ignored and deprecated since 1.4.0: Tracer runs in-process, so there is no "
+               "ignored and deprecated since 2.0.0: Tracer runs in-process, so there is no "
                "subprocess to configure.")
         warnings.warn(msg, DeprecationWarning, stacklevel=3)
 
@@ -436,9 +436,9 @@ def map_pt_forward(br: PathType,
     radius : float, optional
         Radius to map forward from. Default 1.0.
     timeout : float, optional
-        Ignored and deprecated since 1.4.0. The documented default was ``3600.0``.
+        Ignored and deprecated since 2.0.0. The documented default was ``3600.0``.
     context : ContextType | None, optional
-        Ignored and deprecated since 1.4.0. The documented default was ``'fork'``.
+        Ignored and deprecated since 2.0.0. The documented default was ``'fork'``.
     nproc : int, optional
         The number of OpenMP threads used to trace the grid. This should be equal to or less than
         the number of threads that can be used on the machine. Default is ``4``.
@@ -505,9 +505,9 @@ def map_pt_backward(br: PathType,
     radius : float, optional
         Radius to map backwards from. Default 30.0.
     timeout : float, optional
-        Ignored and deprecated since 1.4.0. The documented default was ``3600.0``.
+        Ignored and deprecated since 2.0.0. The documented default was ``3600.0``.
     context : ContextType | None, optional
-        Ignored and deprecated since 1.4.0. The documented default was ``'fork'``.
+        Ignored and deprecated since 2.0.0. The documented default was ``'fork'``.
     nproc : int, optional
         The number of OpenMP threads used to trace the grid. This should be equal to or less than
         the number of threads that can be used on the machine. Default is ``4``.

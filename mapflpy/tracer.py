@@ -1565,7 +1565,7 @@ class TracerMP(_Tracer):
     """
     Fieldline tracing wrapper class for ``mapflpy`` with multiprocessing support.
 
-    .. deprecated:: 1.4.0
+    .. deprecated:: 2.0.0
         Use :class:`Tracer`. Any number of :class:`Tracer` objects can coexist in one process,
         be used from several threads, and trace in parallel with OpenMP, so a subprocess is
         no longer needed. ``TracerMP`` emits a :py:class:`DeprecationWarning` when created.
