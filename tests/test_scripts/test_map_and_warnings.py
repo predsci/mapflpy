@@ -12,16 +12,38 @@ from mapflpy.scripts import (inter_domain_tracing, map_field_lines_in_parallel, 
                              map_pt_forward, run_backward_tracing, run_forward_tracing,
                              run_fwdbwd_tracing)
 from mapflpy.tracer import Tracer
+from psi_io import wrhdf_3d
+from tests.utils import _BASE_MESH_PARAMS, _DOMAIN_RANGES, _OLD_MAS_MAPPING, dipole_field
 
 _P1D = np.linspace(0.2, 6.0, 7)
 _T1D = np.linspace(0.3, 2.8, 5)
 _RADIUS = {"f": 1.5, "b": 9.5}
 
 
-@pytest.fixture
-def field_paths(_default_datadir):
-    """Paths of the dipole ``br``, ``bt`` and ``bp`` files."""
-    return tuple(str(_default_datadir / f"{dim}.h5") for dim in ("br", "bt", "bp"))
+def _write_dipole(directory, suffix="", **mesh_params):
+    """Write a dipole field to ``directory`` and return the ``br``, ``bt`` and ``bp`` paths."""
+    br, bt, bp, r, t, p = dipole_field(**{**_BASE_MESH_PARAMS, **_OLD_MAS_MAPPING["new_mas"],
+                                          **mesh_params})
+    paths = []
+    for name, data in zip(("br", "bt", "bp"), (br, bt, bp)):
+        path = directory / f"{name}{suffix}.h5"
+        wrhdf_3d(str(path), r, t, p, data)
+        paths.append(str(path))
+    return tuple(paths)
+
+
+@pytest.fixture(scope="module")
+def field_paths(tmp_path_factory):
+    """Paths of one dipole ``br``, ``bt`` and ``bp`` file set."""
+    return _write_dipole(tmp_path_factory.mktemp("scripts_dipole"))
+
+
+@pytest.fixture(scope="module")
+def interdomain_paths(tmp_path_factory):
+    """Paths of the coronal and heliospheric dipole file sets, split at ``r = 4``."""
+    directory = tmp_path_factory.mktemp("scripts_interdomain")
+    return (_write_dipole(directory, "_cor", **_DOMAIN_RANGES["cor"])
+            + _write_dipole(directory, "_hel", **_DOMAIN_RANGES["hel"]))
 
 
 def _grid_launch_points(direction):
@@ -81,9 +103,9 @@ def _calls(field_paths, interdomain_paths):
 
 
 @pytest.fixture
-def entry_points(field_paths, interdomain_files):
+def entry_points(field_paths, interdomain_paths):
     """Map each public entry point to a callable taking only the options under test."""
-    return _calls(field_paths, tuple(str(p) for p in interdomain_files))
+    return _calls(field_paths, interdomain_paths)
 
 
 @pytest.mark.parametrize("name", ["forward", "backward", "fwdbwd", "map_pt_forward",
