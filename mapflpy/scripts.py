@@ -417,7 +417,7 @@ def map_pt_forward(br: PathType,
     Notes
     -----
     This is a very specific helper function for a common task. Generic mappings
-    can be built by following this as an example for wrapping :func:`map_field_lines_in_parallel`.
+    can be built by wrapping :func:`map_field_lines_in_parallel`.
 
     Parameters
     ----------
@@ -486,7 +486,7 @@ def map_pt_backward(br: PathType,
     Notes
     -----
     This is a very specific helper function for a common task. Generic mappings
-    can be built by following this as an example for wrapping :func:`map_field_lines_in_parallel`.
+    can be built by wrapping :func:`map_field_lines_in_parallel`.
 
     Parameters
     ----------
