@@ -331,7 +331,7 @@ def rss_growth_mib(
 
     The cycles run in a child process so that the high-water mark of the test
     session does not hide a leak; the child reports its own peak RSS (``ru_maxrss``,
-    meaningful in a fresh process and immune to memory compression) before and after ``_LEAK_ITERATIONS`` cycles, after two warm-up cycles.
+    meaningful in a fresh process and immune to memory compression) before and after ``_LEAK_ITERATIONS`` cycles, after six warm-up cycles.
 
     Parameters
     ----------

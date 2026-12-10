@@ -2,7 +2,6 @@
 import gc
 import shutil
 import multiprocessing as mp
-from _weakrefset import WeakSet
 from pathlib import Path
 from types import MappingProxyType
 
@@ -14,17 +13,6 @@ from psi_io import wrhdf_3d
 from tests.utils import (_MESH_RESOLUTION, _TRACING_DIRECTION, _OLD_MAS, _BASE_MESH_PARAMS,
                          _BASE_LPS_PARAMS, _MESH_RESO_MAPPING, _TRACING_DIR_MAPPING,
                          _OLD_MAS_MAPPING, _DOMAIN_RANGES)
-
-
-@pytest.fixture(autouse=True)
-def reset_singleton(monkeypatch):
-    # Ensure a clean singleton set before each test
-    from mapflpy.tracer import Tracer
-    monkeypatch.setattr(Tracer, "_instances", WeakSet())
-    yield
-    # Also clean after, in case a test leaves junk around
-    monkeypatch.setattr(Tracer, "_instances", WeakSet())
-    gc.collect()
 
 
 @pytest.fixture(scope="session", autouse=True)

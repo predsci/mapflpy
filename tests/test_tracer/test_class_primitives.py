@@ -1,7 +1,5 @@
 import gc
 
-import pytest
-
 
 def test_tracer_module_import(tracer_cls):
     assert hasattr(tracer_cls, 'Tracer'), "Tracer class not found in mapflpy.tracer"
@@ -11,26 +9,6 @@ def test_class_instantiation(Tracer):
     t = Tracer()
     assert isinstance(t, Tracer)
     del t
-    gc.collect()
-
-
-def test_instance_enforcement(Tracer):
-    t1 = Tracer()
-    try:
-        with pytest.raises(RuntimeError):
-            _ = Tracer()
-    finally:
-        del t1
-        gc.collect()
-
-
-def test_instance_enforcement_with_removal(Tracer):
-    t1 = Tracer()
-    del t1
-    gc.collect()
-    t2 = Tracer()
-    assert isinstance(t2, Tracer)
-    del t2
     gc.collect()
 
 
