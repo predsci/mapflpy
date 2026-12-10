@@ -37,12 +37,13 @@ Traces.__doc__ = (
     Attributes
     ----------
     geometry : ndarray
-        Array of shape (N, M, 3) containing the 3D coordinates of the traced fieldlines,
-        where N is the number of fieldlines and M is the number of points per fieldline.
+        Array of shape (M, 3, N) containing the (r, t, p) coordinates of the traced fieldlines,
+        where M is the number of points per fieldline and N is the number of fieldlines.
+        Unused buffer entries are NaN.
     start_pos : ndarray
-        Array of shape (N, 3) containing the starting positions of each fieldline.
+        Array of shape (3, N) containing the starting positions of each fieldline.
     end_pos : ndarray
-        Array of shape (N, 3) containing the ending positions of each fieldline.
+        Array of shape (3, N) containing the ending positions of each fieldline.
     traced_to_boundary : ndarray
         Boolean array of shape (N,) indicating whether each fieldline was traced to a boundary.
     integral : ndarray

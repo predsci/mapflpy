@@ -251,7 +251,8 @@ def get_fieldline_polarity(inner_boundary: float,
     *traces : Traces or tuple of ndarray
         Either a single `Traces` object containing field line tracing results,
         or a tuple of two arrays `(start_points, end_points)` with shape (3, N),
-        where N is the number of field lines.
+        where N is the number of field lines. A bare geometry array of shape (M, 3, N)
+        is also accepted.
     **kwargs : dict
         Additional keyword arguments passed to `np.isclose()` for numerical comparison
         of endpoint radii with the inner/outer boundaries (e.g., `atol=1e-2`).
@@ -288,7 +289,7 @@ def get_fieldline_polarity(inner_boundary: float,
             if isinstance(traces[0], Traces):
                 endpoints = np.stack((traces[0].start_pos, traces[0].end_pos))
             else:
-                # Assume traces[0] is a (3, N) array of fieldline geometry.
+                # Assume traces[0] is an (M, 3, N) array of fieldline geometry.
                 # i.e. calling `Traces.geometry`.
                 endpoints = get_fieldline_endpoints(traces[0])
         case 2:
@@ -315,16 +316,13 @@ def get_fieldline_polarity(inner_boundary: float,
     open_inv = np.isclose(endpoints[0, 0, ...], outer_boundary, **kwargs) & np.isclose(
         endpoints[1, 0, ...], inner_boundary, **kwargs)
     if np.any(open_fls | open_inv):
-        # np.concatenate(...).T call creates a (M, 3) array, where M is the number of open field lines.
-        # and (for open field lines that started at the outer boundary and ended at the inner boundary),
-        # the appropriate endpoint is used, i.e. the endpoint at the inner boundary.
-        br_values = interpolate_positions_from_hdf(str(br_filepath),
-                                                   *np.concatenate((endpoints[0, :, open_fls],
-                                                                    endpoints[1, :,
-                                                                    open_inv])).T,)
-        pvalues = np.sign(br_values)
-        polarity[
-            open_fls | open_inv] = np.where(pvalues < 0, Polarity.R0_R1_NEG, Polarity.R0_R1_POS)
+        # Inner-boundary footpoint of each open line, in line order: the start point for lines
+        # running inner-to-outer and the end point for lines running outer-to-inner.
+        # Sampling per line (not per class) keeps each sign attached to its own field line.
+        is_open = open_fls | open_inv
+        footpoints = np.where(open_inv, endpoints[1], endpoints[0])[:, is_open]
+        br_values = interpolate_positions_from_hdf(str(br_filepath), *footpoints)
+        polarity[is_open] = np.where(np.sign(br_values) < 0, Polarity.R0_R1_NEG, Polarity.R0_R1_POS)
     return polarity
 
 
