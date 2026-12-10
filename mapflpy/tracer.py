@@ -503,12 +503,15 @@ class _Tracer(MutableMapping, ABC):
 
     Parameters
     ----------
-    br : PathType, optional
-        HDF filepath for the radial component of the magnetic field.
-    bt : PathType, optional
-        HDF filepath for the theta component of the magnetic field.
-    bp : PathType, optional
-        HDF filepath for the phi component of the magnetic field.
+    br : MagneticFieldArrayType, optional
+        The radial component of the magnetic field: an HDF filepath, or a tuple of the
+        data array and its ``(r, t, p)`` scales.
+    bt : MagneticFieldArrayType, optional
+        The theta component of the magnetic field: an HDF filepath, or a tuple of the
+        data array and its ``(r, t, p)`` scales.
+    bp : MagneticFieldArrayType, optional
+        The phi component of the magnetic field: an HDF filepath, or a tuple of the
+        data array and its ``(r, t, p)`` scales.
 
     Other Parameters
     ----------------
@@ -539,9 +542,9 @@ class _Tracer(MutableMapping, ABC):
 
     @abstractmethod
     def __init__(self,
-                 br: Optional[PathType] = None,
-                 bt: Optional[PathType] = None,
-                 bp: Optional[PathType] = None,
+                 br: Optional[MagneticFieldArrayType] = None,
+                 bt: Optional[MagneticFieldArrayType] = None,
+                 bp: Optional[MagneticFieldArrayType] = None,
                  **mapfl_params):
         # Combine user-provided, default, and fallback fields
         self._mapfl_params = ChainMap(mapfl_params, DEFAULT_PARAMS, DEFAULT_FIELDS)
@@ -1030,12 +1033,15 @@ class Tracer(_Tracer):
 
     Parameters
     ----------
-    br : PathType, optional
-        HDF filepath for the radial component of the magnetic field.
-    bt : PathType, optional
-        HDF filepath for the theta component of the magnetic field.
-    bp : PathType, optional
-        HDF filepath for the phi component of the magnetic field.
+    br : MagneticFieldArrayType, optional
+        The radial component of the magnetic field: an HDF filepath, or a tuple of the
+        data array and its ``(r, t, p)`` scales.
+    bt : MagneticFieldArrayType, optional
+        The theta component of the magnetic field: an HDF filepath, or a tuple of the
+        data array and its ``(r, t, p)`` scales.
+    bp : MagneticFieldArrayType, optional
+        The phi component of the magnetic field: an HDF filepath, or a tuple of the
+        data array and its ``(r, t, p)`` scales.
     num_threads : int | None, optional
         Number of OpenMP threads used by one trace call, between 1 and 512. ``None`` uses the
         OpenMP default (all cores, or ``OMP_NUM_THREADS``). The result does not depend on it.
@@ -1104,9 +1110,9 @@ class Tracer(_Tracer):
     """
 
     def __init__(self,
-                 br: Optional[PathType] = None,
-                 bt: Optional[PathType] = None,
-                 bp: Optional[PathType] = None,
+                 br: Optional[MagneticFieldArrayType] = None,
+                 bt: Optional[MagneticFieldArrayType] = None,
+                 bp: Optional[MagneticFieldArrayType] = None,
                  *,
                  num_threads: int | None = None,
                  **mapfl_params):
