@@ -51,17 +51,25 @@ Setting Up the Development Environment
 1. Clone the repository
 ***********************
 
-Over HTTPS:
+The ``mapfl`` Fortran source is not part of this repository's own files: it is the ``extern/MapFL``
+git submodule (see :ref:`mapfl-submodule`), so clone with ``--recursive``. Over HTTPS:
 
 .. code-block:: bash
 
-    git clone https://github.com/predsci/mapflpy.git
+    git clone --recursive https://github.com/predsci/mapflpy.git
 
 or over SSH:
 
 .. code-block:: bash
 
-    git clone git@github.com:predsci/mapflpy.git
+    git clone --recursive git@github.com:predsci/mapflpy.git
+
+If you already cloned without ``--recursive`` (the build fails because ``extern/MapFL/src/mapfl.f``
+is missing), fetch the submodule with:
+
+.. code-block:: bash
+
+    git submodule update --init
 
 
 2. Create the virtual environment(s)
@@ -113,6 +121,34 @@ code changes. The command above will:
 .. seealso::
 
     See :ref:`tools-make-build` for the full list of flags.
+
+
+.. _mapfl-submodule:
+
+The ``mapfl`` Source and the OpenMP Build
+-----------------------------------------
+
+``mapfl`` comes from the `MapFL <https://github.com/predsci/MapFL>`_ repository, included as the
+``extern/MapFL`` submodule and pinned to one commit. Nothing under ``extern/`` is ever edited here.
+
+The build compiles ``extern/MapFL/src/mapfl.f`` and ``extern/MapFL/src/psi_io.f90`` as they are. The
+extension is compiled with OpenMP, which is what lets one trace call use several cores.
+
+To move the pin to a newer ``mapfl``:
+
+.. code-block:: bash
+
+    git -C extern/MapFL fetch
+    git -C extern/MapFL checkout <new-commit>
+    git add extern/MapFL
+    python tools/make_build.py --clean --extract    # rebuild and run the tests
+
+The pinned commit is recorded only by git itself (the submodule entry committed with ``git add
+extern/MapFL``); no other file in the repository names it, so there is nothing else to update.
+Commit the new submodule entry together with any changes the new ``mapfl`` needs.
+
+CI checks out the submodule (``submodules: recursive`` on every ``actions/checkout`` step), and the
+source distribution contains the two ``mapfl`` sources, so building an sdist needs no network access.
 
 
 Running Tests Locally

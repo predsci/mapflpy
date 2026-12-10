@@ -2,14 +2,14 @@ Using the Tracer Class
 ======================
 
 If you need more control over the tracing process, you can use the :class:`~mapflpy.tracer.Tracer`
-class directly. As mentioned throughout these examples, the :class:`~mapflpy.tracer.Tracer` class
-enforces a singleton pattern to manage issues that arise from the underlying :mod:`mapflpy_fortran` object
-not being thread-safe. As a result, it is recommended to use the :class:`~mapflpy.tracer.Tracer` class
-in single-threaded contexts only *viz.* instantiating one instance of the class at a time.
+class directly. Every :class:`~mapflpy.tracer.Tracer` owns an independent Fortran tracer, so any number
+of instances (each with its own magnetic field and ``mapfl`` parameters) can exist in the same process
+at the same time, and they can be used from different Python threads.
 
-The benefit of using the :class:`~mapflpy.tracer.Tracer` class directly is that it provides direct
-access to the :mod:`mapflpy_fortran` object – allowing for faster and more flexible tracing operations.
-Alternatively, the :class:`~mapflpy.tracer.TracerMP` (while thread-safe) branches new instances of the
-:mod:`mapflpy_fortran` object into discrete processes and communicates with these instances through
-python's :py:func:`~multiprocessing.Pipe` protocol. Although this approach is more robust in multi-threaded
-contexts, it incurs a performance penalty due to the overhead of inter-process communication.
+One :meth:`~mapflpy.tracer._Tracer.trace` call traces all launch points at once, in parallel with OpenMP
+and with the Python GIL released. The ``num_threads`` keyword sets how many OpenMP threads one trace call
+uses (the default is all cores). Use a ``with`` block (or :meth:`~mapflpy.tracer.Tracer.close`) to release
+a tracer's Fortran memory when you are done with it.
+
+The :class:`~mapflpy.tracer.TracerMP` class, which spawns one subprocess per instance, is deprecated: it
+is no longer needed to hold several tracers or to trace on several cores.

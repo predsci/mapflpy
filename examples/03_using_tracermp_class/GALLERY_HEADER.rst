@@ -1,6 +1,12 @@
 Using the TracerMP Class
 ========================
 
+.. deprecated:: 1.4.0
+    The :class:`~mapflpy.tracer.TracerMP` class is deprecated and emits a :py:class:`DeprecationWarning`
+    when created. Use :class:`~mapflpy.tracer.Tracer`, which supports any number of instances in one
+    process and OpenMP threading (see :ref:`sphx_glr_gallery_02_using_tracer_class_p05_multiple_tracers.py`).
+    The examples below still run, and are kept for users of the old interface.
+
 The :class:`~mapflpy.tracer.TracerMP` class is a multi-processing, thread-safe variant of the
 :class:`~mapflpy.tracer.Tracer` class. It enables users to create multiple (distinct) instances of the
 :mod:`mapflpy_fortran` object in separate processes, allowing for concurrent tracing operations

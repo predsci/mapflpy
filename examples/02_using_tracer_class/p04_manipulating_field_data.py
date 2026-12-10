@@ -5,10 +5,10 @@ Manipulating Field Data
 Pass in and manipulate in-memory magnetic field data
 
 .. attention::
-    The :class:`~mapflpy.tracer.Tracer` class enforces a singleton pattern to manage issues that
-    arise from the underlying :mod:`mapflpy_fortran` object not being thread-safe. As a result, it is
-    recommended to use the :class:`~mapflpy.tracer.Tracer` class in single-threaded contexts only
-    *viz.* instantiating one instance of the class at a time.
+    Any number of :class:`~mapflpy.tracer.Tracer` objects can exist in one process at the same time,
+    each with its own fields and parameters (see :ref:`sphx_glr_gallery_02_using_tracer_class_p05_multiple_tracers.py`).
+    Use the class as a context manager (``with Tracer(...) as tracer:``) or call
+    :meth:`~mapflpy.tracer.Tracer.close` to release a tracer's Fortran memory when you are done with it.
 """
 # sphinx_gallery_start_ignore
 import os

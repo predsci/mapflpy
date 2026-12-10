@@ -2,35 +2,53 @@
 Standalone functions for running mapflpy tracing routines.
 
 These functions provide a simplified interface for performing forward, backward, and
-forward-backward tracing using the :any:`TracerMP` class. They handle the initialization
-and execution of the tracing processes, allowing users to easily obtain tracing results
+forward-backward tracing using the :class:`~mapflpy.tracer.Tracer` class. They handle the
+initialization and execution of the tracing, allowing users to easily obtain tracing results
 without needing to manage the underlying tracer objects directly.
 
 This module also includes a specialized function for inter-domain tracing, which coordinates
-tracing between two different magnetic domains (*viz.*, coronal and heliospheric) using
-multiprocessing. This function manages the complexities of boundary conditions and trace
-concatenation.
+tracing between two different magnetic domains (*viz.*, coronal and heliospheric) using two
+:class:`~mapflpy.tracer.Tracer` objects alive at the same time. This function manages the
+complexities of boundary conditions and trace concatenation.
+
+Key interfaces:
+
+- :func:`run_forward_tracing`, :func:`run_backward_tracing`, :func:`run_fwdbwd_tracing`
+- :func:`inter_domain_tracing`
+- :func:`map_pt_forward`, :func:`map_pt_backward` (map a phi, theta grid at constant radius
+  with one multi-threaded trace call)
+- :func:`map_field_lines_in_parallel` (thread pool over chunks of launch points)
 
 .. note::
    This module is designed to encapsulate standard "one-off" tracing workflows, *i.e.*:
 
-   - a :class:`~mapflpy.tracer.TracerMP` object(s) is instantiated with the appropriate magnetic field files and parameters,
+   - a :class:`~mapflpy.tracer.Tracer` object(s) is instantiated with the appropriate magnetic field files and parameters,
    - one or more tracing calls are performed on a set of launch points (with or without additional post-processing logic),
-   - and, lastly, the tracing object(s) is destroyed and the resultant traces are returned.
+   - and, lastly, the tracing object(s) is closed and the resultant traces are returned.
 
+.. deprecated:: 1.4.0
+   The ``timeout`` and ``context`` options (formerly passed on to
+   :class:`~mapflpy.tracer.TracerMP`) are ignored. They remain in the signatures, and a
+   :py:class:`DeprecationWarning` is emitted when they are passed.
+
+Examples
+--------
+>>> from mapflpy.scripts import run_forward_tracing
+>>> traces = run_forward_tracing(br_path, bt_path, bp_path)  # doctest: +SKIP
 """
 from __future__ import annotations
 import concurrent.futures
 import copy
+import warnings
 from contextlib import ExitStack
 from functools import partial
-from typing import Optional, Iterable, Tuple, Callable
+from typing import Any, Optional, Iterable, Tuple, Callable
 
 import numpy as np
 from numpy.typing import NDArray, ArrayLike
 
 from mapflpy.globals import DEFAULT_BUFFER_SIZE, Traces, Mapping, PathType, DirectionType, ContextType, SquashingFactor
-from mapflpy.tracer import TracerMP
+from mapflpy.tracer import Tracer
 from mapflpy.utils import shift_phi_traces, shift_phi_lps, fetch_default_launch_points, modulo_twopi, get_half_mesh, calc_jacobian, calc_q
 from psi_io import interpolate_positions_from_hdf
 
@@ -42,6 +60,51 @@ __all__ = [
     "_inter_domain_tracing"
 ]
 
+_UNSET: Any = object()
+"""Sentinel default that marks an omitted ``timeout`` or ``context``."""
+
+_IGNORED_OPTIONS = ("timeout", "context")
+
+
+def _warn_ignored_options(**passed: object) -> None:
+    """
+    Warn that ``timeout`` and ``context`` were passed and are ignored.
+
+    Parameters
+    ----------
+    **passed : object
+        The values of ``timeout`` and ``context``; ones equal to :data:`_UNSET` were not passed.
+
+    Warns
+    -----
+    DeprecationWarning
+        If any value was passed. The warning points at the caller of the public function.
+    """
+    names = [name for name in _IGNORED_OPTIONS if passed.get(name, _UNSET) is not _UNSET]
+    if names:
+        msg = (f"{' and '.join(repr(n) for n in names)} {'is' if len(names) == 1 else 'are'} "
+               "ignored and deprecated since 1.4.0: Tracer runs in-process, so there is no "
+               "subprocess to configure.")
+        warnings.warn(msg, DeprecationWarning, stacklevel=3)
+
+
+def _extract_ignored_options(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """
+    Remove ``timeout`` and ``context`` from ``kwargs`` so that they are not forwarded.
+
+    Parameters
+    ----------
+    kwargs : dict[str, Any]
+        Keyword arguments destined for :class:`~mapflpy.tracer.Tracer`; modified in place.
+
+    Returns
+    -------
+    popped : dict[str, Any]
+        The removed values, :data:`_UNSET` for each option that was absent; pass it to
+        :func:`_warn_ignored_options`.
+    """
+    return {name: kwargs.pop(name, _UNSET) for name in _IGNORED_OPTIONS}
+
 
 def run_forward_tracing(br: PathType,
                         bt: PathType,
@@ -51,9 +114,9 @@ def run_forward_tracing(br: PathType,
                         **kwargs
                         ) -> Traces:
     """
-    Run forward tracing using TracerMP.
+    Run forward tracing using :class:`~mapflpy.tracer.Tracer`.
 
-    This function initializes a :class:`~mapflpy.tracer.TracerMP` instance and calls the
+    This function initializes a :class:`~mapflpy.tracer.Tracer` instance and calls the
     :meth:`~mapflpy.tracer._Tracer.trace_fwd` method to perform forward tracing from the specified
     launch points. The buffer size can be adjusted to control the number of points in the trace geometry.
 
@@ -74,18 +137,26 @@ def run_forward_tracing(br: PathType,
     buffer_size : int, optional
         Buffer size for trace geometry. Default is 2000.
     **kwargs
-        Additional keyword arguments to be passed to the :any:`TracerMP` initialization.
+        Additional keyword arguments to be passed to the :class:`~mapflpy.tracer.Tracer`
+        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters). ``timeout`` and
+        ``context`` are accepted but ignored.
 
     Returns
     -------
     Traces
         A `Traces` object containing the results of the forward tracing.
 
+    Warns
+    -----
+    DeprecationWarning
+        If ``timeout`` or ``context`` is passed in ``**kwargs``; both are ignored.
+
     See Also
     --------
     :meth:`~mapflpy.tracer._Tracer.trace_fwd`
     """
-    with TracerMP(br, bt, bp, **kwargs) as tracer:
+    _warn_ignored_options(**_extract_ignored_options(kwargs))
+    with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_fwd(launch_points, buffer_size)
 
 
@@ -97,9 +168,9 @@ def run_backward_tracing(br: PathType,
                          **kwargs
                          ) -> Traces:
     """
-    Run backward tracing using TracerMP.
+    Run backward tracing using :class:`~mapflpy.tracer.Tracer`.
 
-    This function initializes a :class:`~mapflpy.tracer.TracerMP` instance and calls the
+    This function initializes a :class:`~mapflpy.tracer.Tracer` instance and calls the
     :meth:`~mapflpy.tracer._Tracer.trace_bwd` method to perform backward tracing from the specified
     launch points. The buffer size can be adjusted to control the number of points in the trace geometry.
 
@@ -120,18 +191,26 @@ def run_backward_tracing(br: PathType,
     buffer_size : int, optional
         Buffer size for trace geometry. Default is 2000.
     **kwargs
-        Additional keyword arguments to be passed to the :any:`TracerMP` initialization.
+        Additional keyword arguments to be passed to the :class:`~mapflpy.tracer.Tracer`
+        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters). ``timeout`` and
+        ``context`` are accepted but ignored.
 
     Returns
     -------
     Traces
         A `Traces` object containing the results of the forward tracing.
 
+    Warns
+    -----
+    DeprecationWarning
+        If ``timeout`` or ``context`` is passed in ``**kwargs``; both are ignored.
+
     See Also
     --------
     :meth:`~mapflpy.tracer._Tracer.trace_bwd`
     """
-    with TracerMP(br, bt, bp, **kwargs) as tracer:
+    _warn_ignored_options(**_extract_ignored_options(kwargs))
+    with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_bwd(launch_points, buffer_size)
 
 
@@ -143,9 +222,9 @@ def run_fwdbwd_tracing(br: PathType,
                        **kwargs
                        ) -> Traces:
     """
-    Run forward and backward tracing using TracerMP.
+    Run forward and backward tracing using :class:`~mapflpy.tracer.Tracer`.
 
-    This function initializes a :class:`~mapflpy.tracer.TracerMP` instance and calls the
+    This function initializes a :class:`~mapflpy.tracer.Tracer` instance and calls the
     :meth:`~mapflpy.tracer._Tracer.trace_fbwd` method to perform forward and backward tracing
     from the specified launch points. The buffer size can be adjusted to control the number
     of points in the trace geometry.
@@ -167,18 +246,26 @@ def run_fwdbwd_tracing(br: PathType,
     buffer_size : int, optional
         Buffer size for trace geometry. Default is 2000.
     **kwargs
-        Additional keyword arguments to be passed to the :any:`TracerMP` initialization.
+        Additional keyword arguments to be passed to the :class:`~mapflpy.tracer.Tracer`
+        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters). ``timeout`` and
+        ``context`` are accepted but ignored.
 
     Returns
     -------
     Traces
         A `Traces` object containing the results of the forward tracing.
 
+    Warns
+    -----
+    DeprecationWarning
+        If ``timeout`` or ``context`` is passed in ``**kwargs``; both are ignored.
+
     See Also
     --------
     :meth:`~mapflpy.tracer._Tracer.trace_fbwd`
     """
-    with TracerMP(br, bt, bp, **kwargs) as tracer:
+    _warn_ignored_options(**_extract_ignored_options(kwargs))
+    with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_fbwd(launch_points, buffer_size)
 
 
@@ -189,10 +276,19 @@ def map_field_lines_in_parallel(trace_function: Callable,
                                 nproc: int = 4):
     """Map field lines from r, t, p positions in parallel using a given tracing script.
 
-    The `trace_function` is a callable function that wraps the desired mapflpy script that uses TracerMP in
-    the background. It must only accept one argument (`launch_points`) and otherwise wraps a tracing
-    script that is defined with any specific keywords that determine how the trace is done.
+    The `trace_function` is a callable function that wraps the desired mapflpy script that uses
+    :class:`~mapflpy.tracer.Tracer` in the background. It must only accept one argument
+    (`launch_points`) and otherwise wraps a tracing script that is defined with any specific keywords
+    that determine how the trace is done.
     Currently only :func:`run_forward_tracing`, :func:`run_backward_tracing` make sense to wrap here.
+
+    .. tip::
+       Every chunk is traced by its own thread, and each :class:`~mapflpy.tracer.Tracer` also
+       traces with OpenMP threads by default. Create the tracer in the wrapped function with
+       ``num_threads=1`` (for example ``run_forward_tracing(..., num_threads=1)``) so the
+       ``nproc`` threads do not oversubscribe the cores. For mapping a phi, theta grid, prefer
+       :func:`map_pt_forward` and :func:`map_pt_backward`: they trace all points with one
+       tracer in one multi-threaded call, which is faster and uses less memory.
 
     The r,t,p input arrays can be any shape (1D, 2D, 3D, etc.) as long as it is consistent.
 
@@ -215,8 +311,8 @@ def map_field_lines_in_parallel(trace_function: Callable,
     p_in : ArrayLike
         An N-Dimensional array of phi positions to map from (shape must match `r_in`).
     nproc : int, optional
-        The number of processes to spawn. This should be equal to or less than the number of threads
-        that can be used on the machine.
+        The number of Python threads (one per chunk of launch points). This should be equal to or
+        less than the number of cores that can be used on the machine.
 
     Returns
     -------
@@ -257,20 +353,63 @@ def map_field_lines_in_parallel(trace_function: Callable,
     return Mapping(r_out, t_out, p_out, traced_to_boundary, integral)
 
 
+def _map_pt(direction: DirectionType,
+            br_bt_bp: tuple[PathType, PathType, PathType],
+            grid: tuple[ArrayLike, ArrayLike, float],
+            tracer_params: dict[str, Any]) -> Mapping:
+    """
+    Trace a phi, theta grid at constant radius with one tracer in one call.
+
+    Parameters
+    ----------
+    direction : DirectionType
+        ``'f'`` to trace forward, ``'b'`` to trace backward.
+    br_bt_bp : tuple[PathType, PathType, PathType]
+        Paths to the magnetic field files.
+    grid : tuple[ArrayLike, ArrayLike, float]
+        The 1D phi positions [radians], the 1D theta positions [radians], and the radius.
+    tracer_params : dict[str, Any]
+        Keyword arguments for :class:`~mapflpy.tracer.Tracer` (``num_threads`` and mapfl parameters).
+
+    Returns
+    -------
+    mapping : Mapping
+        The end points, boundary flags and integrals, each shaped ``(len(t1d), len(p1d))``.
+    """
+    p1d, t1d, radius = grid
+    p2d, t2d = np.meshgrid(p1d, t1d)
+    r2d = np.ones_like(p2d) * radius
+    launch_points = np.stack([r2d.ravel(), t2d.ravel(), p2d.ravel()], axis=0)
+
+    with Tracer(*br_bt_bp, **tracer_params) as tracer:
+        if direction == 'f':
+            traces = tracer.trace_fwd(launch_points, buffer_size=3)
+        else:
+            traces = tracer.trace_bwd(launch_points, buffer_size=3)
+
+    return Mapping(traces.end_pos[0, :].reshape(r2d.shape),
+                   traces.end_pos[1, :].reshape(t2d.shape),
+                   traces.end_pos[2, :].reshape(p2d.shape),
+                   traces.traced_to_boundary.reshape(r2d.shape),
+                   traces.integral.reshape(r2d.shape))
+
+
 def map_pt_forward(br: PathType,
                    bt: PathType,
                    bp: PathType,
                    p1d: ArrayLike,
                    t1d: ArrayLike,
                    radius: float = 1.0,
-                   timeout: float = 3600.,
-                   context: Optional[ContextType] = 'fork',
+                   timeout: float = _UNSET,
+                   context: Optional[ContextType] = _UNSET,
                    nproc: int = 4,
-                   **mapfl_params):
+                   **mapfl_params) -> Mapping:
     """Map field lines forwards on a phi, theta grid at constant radius.
 
     The inputs are similar to instantiating a Tracer class except one also
     specifies 1D arrays that define a grid in phi, theta and a radius to map from.
+    One :class:`~mapflpy.tracer.Tracer` traces every grid point in a single call that
+    uses ``nproc`` OpenMP threads.
 
     Currently the mapping radius defaults to 1.0 or must be set. In the future
     this will default to the inner radius of the main mesh of the B files.
@@ -297,43 +436,31 @@ def map_pt_forward(br: PathType,
     radius : float, optional
         Radius to map forward from. Default 1.0.
     timeout : float, optional
-        Timeout in seconds for interprocess communication. Default is 3600 seconds.
-    context : ContextType, optional
-        The multiprocessing context to use when spawning the subprocess. Since many
-        processes are launched, generally 'fork' is recommended. Behavior may depend
-        on the system architecture. Default is 'fork'.
+        Ignored and deprecated since 1.4.0. The documented default was ``3600.0``.
+    context : ContextType | None, optional
+        Ignored and deprecated since 1.4.0. The documented default was ``'fork'``.
     nproc : int, optional
-        The number of processes to spawn. This should be equal to or less than the number of threads
-        that can be used on the machine.
+        The number of OpenMP threads used to trace the grid. This should be equal to or less than
+        the number of threads that can be used on the machine. Default is ``4``.
     **mapfl_params : dict
-        Additional tracing parameters passed to the subprocess.
+        Additional tracing parameters passed to :class:`~mapflpy.tracer.Tracer`.
 
     Returns
     -------
     mapping : :class:`~mapflpy.globals.Mapping`
         A namedtuple containing the mapping results (:class:`mapflpy.globals.Mapping`).
 
+    Warns
+    -----
+    DeprecationWarning
+        If ``timeout`` or ``context`` is passed; both are ignored.
+
     See Also
     --------
     :func:`map_field_lines_in_parallel`
     """
-
-    # build a 2D grid of p and t locations from the input 1D arrays
-    p2d, t2d = np.meshgrid(p1d, t1d)
-    # the r locations are on the specified radius
-    r2d = np.ones_like(p2d)*radius
-
-    # define the wrapped trace function
-    def trace_function(launch_points):
-        traces = run_forward_tracing(br, bt, bp, launch_points=launch_points,
-                                     buffer_size=3, context=context, timeout=timeout,
-                                     **mapfl_params)
-        return traces
-
-    # compute the mapping
-    mapping = map_field_lines_in_parallel(trace_function, r2d, t2d, p2d, nproc=nproc)
-
-    return mapping
+    _warn_ignored_options(timeout=timeout, context=context)
+    return _map_pt('f', (br, bt, bp), (p1d, t1d, radius), {**mapfl_params, 'num_threads': nproc})
 
 
 def map_pt_backward(br: PathType,
@@ -342,14 +469,16 @@ def map_pt_backward(br: PathType,
                     p1d: ArrayLike,
                     t1d: ArrayLike,
                     radius: float = 30.0,
-                    timeout: float = 3600.,
-                    context: Optional[ContextType] = 'fork',
+                    timeout: float = _UNSET,
+                    context: Optional[ContextType] = _UNSET,
                     nproc: int = 4,
-                    **mapfl_params):
+                    **mapfl_params) -> Mapping:
     """Map field lines backwards on a phi, theta grid at constant radius.
 
     The inputs are similar to instantiating a Tracer class except one also
     specifies 1D arrays that define a grid in phi, theta and a radius to map from.
+    One :class:`~mapflpy.tracer.Tracer` traces every grid point in a single call that
+    uses ``nproc`` OpenMP threads.
 
     Currently the mapping radius defaults to 30 or must be set. In the future
     this will default to the outer radius of the main mesh of the B files.
@@ -376,44 +505,32 @@ def map_pt_backward(br: PathType,
     radius : float, optional
         Radius to map backwards from. Default 30.0.
     timeout : float, optional
-        Timeout in seconds for interprocess communication. Default is 3600 seconds.
-    context : ContextType, optional
-        The multiprocessing context to use when spawning the subprocess. Since many
-        processes are launched, generally 'fork' is recommended. Behavior may depend
-        on the system architecture. Default is 'fork'.
+        Ignored and deprecated since 1.4.0. The documented default was ``3600.0``.
+    context : ContextType | None, optional
+        Ignored and deprecated since 1.4.0. The documented default was ``'fork'``.
     nproc : int, optional
-        The number of processes to spawn. This should be equal to or less than the number of threads
-        that can be used on the machine.
+        The number of OpenMP threads used to trace the grid. This should be equal to or less than
+        the number of threads that can be used on the machine. Default is ``4``.
     **mapfl_params : dict
-        Additional tracing parameters passed to the subprocess.
+        Additional tracing parameters passed to :class:`~mapflpy.tracer.Tracer`.
 
     Returns
     -------
     mapping : :class:`~mapflpy.globals.Mapping`
         A namedtuple containing the mapping results (:class:`mapflpy.globals.Mapping`).
 
+    Warns
+    -----
+    DeprecationWarning
+        If ``timeout`` or ``context`` is passed; both are ignored.
+
     See Also
     --------
     :func:`map_field_lines_in_parallel`
     """
+    _warn_ignored_options(timeout=timeout, context=context)
+    return _map_pt('b', (br, bt, bp), (p1d, t1d, radius), {**mapfl_params, 'num_threads': nproc})
 
-
-    # build a 2D grid of p and t locations from the input 1D arrays
-    p2d, t2d = np.meshgrid(p1d, t1d)
-    # the r locations are on the specified radius
-    r2d = np.ones_like(p2d)*radius
-
-    # define the wrapped trace function
-    def trace_function(launch_points):
-        traces = run_backward_tracing(br, bt, bp, launch_points=launch_points,
-                                      buffer_size=3, context=context, timeout=timeout,
-                                      **mapfl_params)
-        return traces
-
-    # compute the mapping
-    mapping = map_field_lines_in_parallel(trace_function, r2d, t2d, p2d, nproc=nproc)
-
-    return mapping
 
 def expansion_factor(b_files, mapping, trace_radius, pss, tss):
     """
@@ -623,10 +740,10 @@ def inter_domain_tracing(br_cor: PathType,
                          **mapfl_params
                          ) -> Tuple[list, NDArray[bool], NDArray[bool]]:
     """
-    Perform inter-domain tracing using two tracer processes.
+    Perform inter-domain tracing using two :class:`~mapflpy.tracer.Tracer` objects.
 
-    This method sets up two tracer processes (*e.g.*, for different magnetic domains) that run concurrently.
-    It coordinates the tracing between these two processes via multiprocessing pipes. Because launch points
+    This method sets up two tracers (*e.g.*, for different magnetic domains) that are alive at the same time.
+    It coordinates the tracing between them, alternating until traces stop crossing the interface. Because launch points
     that start in the corona or heliosphere are handled differently, this function wraps the lower-level inter-domain
     tracing methods to trace forward and backwards from launch points in any domain, joins them together, and returns
     all traces.
@@ -651,7 +768,8 @@ def inter_domain_tracing(br_cor: PathType,
     rtol : float, optional
         Relative tolerance for `np.isclose` for checking a trace has hit the interface boundary. Default is 1e-5.
     **mapfl_params
-        Additional keyword arguments to be passed to both tracer initializations.
+        Additional keyword arguments to be passed to both tracer initializations (*e.g.*,
+        ``num_threads``). ``timeout`` and ``context`` are accepted but ignored.
 
     Returns
     -------
@@ -671,11 +789,16 @@ def inter_domain_tracing(br_cor: PathType,
         r_interface boundary after initially hitting it (i.e., whether the trace had to be
         iteratively traced back and forth between domains more than once).
 
+    Warns
+    -----
+    DeprecationWarning
+        If ``timeout`` or ``context`` is passed in ``**mapfl_params``; both are ignored.
+
     Notes
     -----
-    The function uses two separate :class:`mapflpy.tracer.TracerMP` objects – one for the coronal
-    domain and one for the heliospheric domain – to avoid sharing ``mapflpy_fortran`` objects between
-    domains.
+    The function uses two separate :class:`~mapflpy.tracer.Tracer` objects – one for the coronal
+    domain and one for the heliospheric domain – each owning its own Fortran state. Both are
+    closed when the function returns.
 
     .. attention::
        These tracer objects are initialized with the same ``**mapfl_params`` to ensure they
@@ -687,11 +810,12 @@ def inter_domain_tracing(br_cor: PathType,
     --------
     :func:`_inter_domain_tracing`
     """
+    _warn_ignored_options(**_extract_ignored_options(mapfl_params))
     cor_params = mapfl_params.copy()
     hel_params = mapfl_params.copy()
     with ExitStack() as cstack:
-        cor_tracer = cstack.enter_context(TracerMP(br_cor, bt_cor, bp_cor, **cor_params))
-        hel_tracer = cstack.enter_context(TracerMP(br_hel, bt_hel, bp_hel, **hel_params))
+        cor_tracer = cstack.enter_context(Tracer(br_cor, bt_cor, bp_cor, **cor_params))
+        hel_tracer = cstack.enter_context(Tracer(br_hel, bt_hel, bp_hel, **hel_params))
         return _inter_domain_tracing(
             cor_tracer,
             hel_tracer,
@@ -704,8 +828,8 @@ def inter_domain_tracing(br_cor: PathType,
         )
 
 
-def _inter_domain_tracing(cor_tracer: TracerMP,
-                          hel_tracer: TracerMP,
+def _inter_domain_tracing(cor_tracer: Tracer,
+                          hel_tracer: Tracer,
                           launch_points: Optional[NDArray[float] | int] = None,
                           buffer_size: int = DEFAULT_BUFFER_SIZE,
                           maxiter: int = 10,
@@ -714,19 +838,20 @@ def _inter_domain_tracing(cor_tracer: TracerMP,
                           rtol: float = 1e-5,
                           ) -> Tuple[list, NDArray[bool], NDArray[bool]]:
     """
-    Perform inter-domain tracing using two tracer processes.
+    Perform inter-domain tracing using two user-provided tracers.
 
     This private method is exposed in the public API so that the internal tracing logic used for
     interdomain tracing can be accessed with user-provided tracer objects (e.g., if users want
     to manage their own tracer contexts or use different tracer configurations for the two domains).
-    This method receives two initialized tracer objects (one for each domain) that are run concurrently.
+    This method receives two initialized tracer objects (one for each domain), which it alternates
+    between. A :class:`~mapflpy.tracer.TracerMP` is also accepted.
 
     Parameters
     ----------
-    cor_tracer : ~mapflpy.tracer.TracerMP
-        Multiprocessing compatible tracer object initialized with coronal magnetic field files.
-    hel_tracer : ~mapflpy.tracer.TracerMP
-        Multiprocessing compatible tracer object initialized with heliospheric magnetic field files.
+    cor_tracer : ~mapflpy.tracer.Tracer
+        Tracer object initialized with coronal magnetic field files.
+    hel_tracer : ~mapflpy.tracer.Tracer
+        Tracer object initialized with heliospheric magnetic field files.
     launch_points : ArrayLike | int | None, optional
         Launch points used by the tracer. Default is None.
     buffer_size : int, optional
@@ -740,8 +865,6 @@ def _inter_domain_tracing(cor_tracer: TracerMP,
         This shift is ADDED to the coronal launch point phi positions. Default is 0.0.
     rtol : float, optional
         Relative tolerance for :func:`~numpy.isclose` for checking a trace has hit the interface boundary. Default is 1e-5.
-    **mapfl_params
-        Additional keyword arguments to be passed to both tracer initializations.
 
     Returns
     -------
@@ -843,8 +966,8 @@ def _inter_domain_tracing(cor_tracer: TracerMP,
     return final_traces, traced_to_boundary, boundary_recross
 
 
-def _inter_domain_tracing_from_cor(cor_tracer: TracerMP,
-                                   hel_tracer: TracerMP,
+def _inter_domain_tracing_from_cor(cor_tracer: Tracer,
+                                   hel_tracer: Tracer,
                                    direction: DirectionType,
                                    lp: Iterable[float],
                                    maxiter: int,
@@ -856,17 +979,17 @@ def _inter_domain_tracing_from_cor(cor_tracer: TracerMP,
     """
     Perform inter-domain coronal and heliospheric tracing for CORONAL launch points in the specified direction.
 
-    This method receives two tracer processes (one for each domain) that are run concurrently. The function initiates
-    tracing in one process, checks for boundary recrossings, and if necessary, alternates the tracing between
-    the two processes until the tracing endpoints no longer cross a defined boundary or the maximum number of
+    This method receives two tracers (one for each domain). The function initiates
+    tracing in one tracer, checks for boundary recrossings, and if necessary, alternates the tracing between
+    the two tracers until the tracing endpoints no longer cross a defined boundary or the maximum number of
     iterations is reached.
 
     Parameters
     ----------
-    cor_reciever : multiprocessing.connection.Connection
-        The coronal domain pipe that does the mapfl tracing (see `tracer_listener`).
-    hel_reciever : multiprocessing.connection.Connection
-        The heliospheric domain pipe that does the mapfl tracing (see `tracer_listener`).
+    cor_tracer : ~mapflpy.tracer.Tracer
+        The tracer for the coronal domain.
+    hel_tracer : ~mapflpy.tracer.Tracer
+        The tracer for the heliospheric domain.
     direction : str
         The direction of the mapfl tracings. This must be either 'f' or 'b' (forwards or backwards). Default is 'f'.
     lp : any
@@ -964,8 +1087,8 @@ def _inter_domain_tracing_from_cor(cor_tracer: TracerMP,
     return final_traces, traced_to_boundary, boundary_recross
 
 
-def _inter_domain_tracing_from_hel(cor_tracer: TracerMP,
-                                   hel_tracer: TracerMP,
+def _inter_domain_tracing_from_hel(cor_tracer: Tracer,
+                                   hel_tracer: Tracer,
                                    direction: DirectionType,
                                    lp: Iterable[float],
                                    maxiter: int,
@@ -977,17 +1100,17 @@ def _inter_domain_tracing_from_hel(cor_tracer: TracerMP,
     """
     Perform inter-domain coronal and heliospheric tracing for HELIOSPHERIC launch points in the specified direction.
 
-    This method receives two tracer processes (one for each domain) that are run concurrently. The function initiates
-    tracing in one process, checks for boundary recrossings, and if necessary, alternates the tracing between
-    the two processes until the tracing endpoints no longer cross a defined boundary or the maximum number of
+    This method receives two tracers (one for each domain). The function initiates
+    tracing in one tracer, checks for boundary recrossings, and if necessary, alternates the tracing between
+    the two tracers until the tracing endpoints no longer cross a defined boundary or the maximum number of
     iterations is reached.
 
     Parameters
     ----------
-    cor_reciever : multiprocessing.connection.Connection
-        The coronal domain pipe that does the mapfl tracing (see `tracer_listener`).
-    hel_reciever : multiprocessing.connection.Connection
-        The heliospheric domain pipe that does the mapfl tracing (see `tracer_listener`).
+    cor_tracer : ~mapflpy.tracer.Tracer
+        The tracer for the coronal domain.
+    hel_tracer : ~mapflpy.tracer.Tracer
+        The tracer for the heliospheric domain.
     direction : str
         The direction of the mapfl tracings. This must be either 'f' or 'b' (forwards or backwards). Default is 'f'.
     lp : any

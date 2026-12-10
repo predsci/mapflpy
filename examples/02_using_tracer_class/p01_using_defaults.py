@@ -8,10 +8,10 @@ This example demonstrates how to use the :class:`~mapflpy.tracer.Tracer` class t
 forward tracing of magnetic field lines from a set of default starting points.
 
 .. attention::
-    The :class:`~mapflpy.tracer.Tracer` class enforces a singleton pattern to manage issues that
-    arise from the underlying Fortran :mod:`mapflpy_fortran` object not being thread-safe. As a result, it is
-    recommended to use the :class:`~mapflpy.tracer.Tracer` class in single-threaded contexts only
-    *viz.* instantiating one instance of the class at a time.
+    Any number of :class:`~mapflpy.tracer.Tracer` objects can exist in one process at the same time,
+    each with its own fields and parameters (see :ref:`sphx_glr_gallery_02_using_tracer_class_p05_multiple_tracers.py`).
+    Use the class as a context manager (``with Tracer(...) as tracer:``) or call
+    :meth:`~mapflpy.tracer.Tracer.close` to release a tracer's Fortran memory when you are done with it.
 """
 # sphinx_gallery_start_ignore
 import os
@@ -45,14 +45,12 @@ magnetic_field_files = fetch_mas_data(domains="cor", variables="br,bt,bp")
 tracer = Tracer(*magnetic_field_files)
 
 # %%
-# To illustrate the above-mentioned singleton behavior, if we attempt to create a second
-# instance of the :class:`~mapflpy.tracer.Tracer` class while the first one is still in scope,
-# we will encounter a RuntimeError.
+# Each :class:`~mapflpy.tracer.Tracer` owns an independent Fortran tracer, so a second instance
+# can be created while the first one is still in scope. When a tracer is no longer needed,
+# :meth:`~mapflpy.tracer.Tracer.close` releases its Fortran memory.
 
-try:
-    tracer2 = Tracer()
-except RuntimeError as e:
-    print(e)
+tracer2 = Tracer()
+tracer2.close()
 
 # %%
 # The :meth:`~mapflpy.tracer.Tracer.trace_fwd` method sets the tracing direction and

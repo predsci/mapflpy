@@ -469,7 +469,7 @@ def _mapflpy_trace_listener(pipe):
                         pipe.send(tracer.trace(*args))
                     case "break":
                         break
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 pipe.send(e)
         pipe.close()
     except Exception as e:

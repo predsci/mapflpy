@@ -9,11 +9,9 @@ function to trace magnetic field lines forward from a set of user-defined starti
 """
 # sphinx_gallery_start_ignore
 import os
-CONTEXT = 'spawn'
 if 'SPHINX_GALLERY_BUILD' not in os.environ:
     import matplotlib
     matplotlib.use('TkAgg')
-    CONTEXT = 'fork'
 # sphinx_gallery_end_ignore
 
 import numpy as np
@@ -46,8 +44,7 @@ launch_points = np.column_stack((rr, tt, pp))[0,...]
 # %%
 # Run backward tracing using the defined launch points
 traces = run_backward_tracing(*magnetic_field_files,
-                              launch_points=launch_points,
-                              context=CONTEXT)
+                              launch_points=launch_points)
 print("Geometry shape:", traces.geometry.shape)
 
 # %%

@@ -10,11 +10,9 @@ with :func:`~mapflpy.utils.plot_sphere` to add a magnetogram at the solar surfac
 """
 # sphinx_gallery_start_ignore
 import os
-CONTEXT = 'spawn'
 if 'SPHINX_GALLERY_BUILD' not in os.environ:
     import matplotlib
     matplotlib.use('TkAgg')
-    CONTEXT = 'fork'
 # sphinx_gallery_end_ignore
 
 from psi_io import np_interpolate_slice_from_hdf
@@ -40,7 +38,7 @@ magnetic_field_files = fetch_mas_data(domains="cor", variables="br,bt,bp")
 # .. note::
 #    By default, if no launch points are provided, the function will use a set of 128
 #    predefined launch points distributed in a Fibonacci lattice at a radius of 1.01 Rsun.
-traces = run_forward_tracing(*magnetic_field_files, context='fork')
+traces = run_forward_tracing(*magnetic_field_files)
 print("Geometry shape:", traces.geometry.shape)
 
 # %%

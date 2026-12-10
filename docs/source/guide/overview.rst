@@ -3,44 +3,70 @@
 Overview
 ========
 
-``mapflpy`` centers around the :class:`~mapflpy.tracer.Tracer` and :class:`~mapflpy.tracer.TracerMP` classes
-(both of which inherit from the base :class:`~mapflpy.tracer._Tracer` class interface). The
-:class:`~mapflpy.tracer.Tracer` class is for single-threaded tracing, while the :class:`~mapflpy.tracer.TracerMP`
-class is for multi-processed tracing using python's :py:mod:`multiprocessing` module.
+``mapflpy`` centers around the :class:`~mapflpy.tracer.Tracer` class (which inherits from the base
+:class:`~mapflpy.tracer._Tracer` class interface). Any number of :class:`~mapflpy.tracer.Tracer` objects can
+exist in one process, and each traces many field lines at once on several cores. The
+:class:`~mapflpy.tracer.TracerMP` class (multi-processed tracing using python's :py:mod:`multiprocessing`
+module) is deprecated and kept only for backward compatibility.
 
 The ``mapflpy_fortran`` shared-object is built from ``mapfl`` Fortran source code using
 :mod:`numpy.f2py` and `Meson <https://mesonbuild.com/>`_. The Fortran routines are not
-intended to be called directly by end-users, but rather through the :class:`~mapflpy.tracer.Tracer` and
-:class:`~mapflpy.tracer.TracerMP` classes.
+intended to be called directly by end-users, but rather through the :class:`~mapflpy.tracer.Tracer` class.
 
 ``mapfl`` itself is not designed for object-oriented programming; rather, it is generally
 called from the command line using a ``.in`` file to specify input arguments, and relies
 on global variables to hold state information.
 
 This package wraps the Fortran routines in a "pythonic" interface, allowing for a
-more flexible approach to tracing fieldlines. Until there is time (...) to refactor the
-Fortran code into a more modular design, these wrapper classes are the most feasible way to
-allow a broader audience to use the Fortran tracer.
+more flexible approach to tracing fieldlines. The wrapper gives every
+:class:`~mapflpy.tracer.Tracer` its own Fortran state (the field, the step parameters, and the
+scalar field), so the global variables of ``mapfl`` no longer limit how many tracers a process can hold.
 
 Tracer vs. TracerMP
 -------------------
 
-The :class:`~mapflpy.tracer.Tracer` class directly imports the ``mapflpy_fortran`` cross-compiled Fortran
-module. Since imports in Python are singletons, only one instance of the Fortran module can
-exist within a process at a time.
+Every :class:`~mapflpy.tracer.Tracer` owns an independent Fortran tracer, so several instances (with
+different fields and parameters) can coexist in one process, and can be used from several Python
+threads. Use ``with Tracer(...) as tracer:`` (or call :meth:`~mapflpy.tracer.Tracer.close`) to release the
+Fortran memory as soon as a tracer is no longer needed.
 
-As such, the :class:`~mapflpy.tracer.Tracer` class also enforces a singleton pattern (due to the fact that
-the Fortran routines rely on global state variables, and multiple instances of the
-:class:`~mapflpy.tracer.Tracer` class would lead to conflicts and race-conditions).
+The :class:`~mapflpy.tracer.TracerMP` class was written when only one Fortran tracer could exist per
+process: each instance spawned a subprocess with its own copy of the Fortran module and talked to it
+over a pipe. That is no longer necessary, and :class:`~mapflpy.tracer.TracerMP` is deprecated; it emits a
+:py:class:`DeprecationWarning` when created. Use :class:`~mapflpy.tracer.Tracer` instead.
 
-The :class:`~mapflpy.tracer.TracerMP` class, on the other hand, spawns multiple processes using the
-:py:mod:`multiprocessing` module. Each instance of the :class:`~mapflpy.tracer.TracerMP` class creates
-and links to a distinct subprocess, which imports its own instance of the Fortran module. A two-way pipe
-is used to communicate between the main process and the subprocess. *This allows multiple instances of the
-Fortran routines to be used simultaneously, without conflicts (at the cost of inter-process communication
-overhead).* In an attempt to limit this overhead, magnetic field data is passed as filepaths.
-These filepaths are passed to the respective subprocess over the pipe, then loaded into memory by the
-subprocess itself.
+Multiple Tracers and Threads
+----------------------------
+
+One :meth:`~mapflpy.tracer._Tracer.trace` call traces all launch points at once, in parallel with OpenMP,
+and releases the Python GIL while it runs. The ``num_threads`` keyword (``None``, the default, uses
+all cores or ``OMP_NUM_THREADS``; otherwise an integer between 1 and 512) sets how many OpenMP threads
+one trace call uses. The traces do not depend on it.
+
+.. code-block:: python
+   :linenos:
+
+   from concurrent.futures import ThreadPoolExecutor
+   from mapflpy.tracer import Tracer
+
+   with Tracer(*coronal_files, num_threads=4) as cor, Tracer(*helio_files, num_threads=4) as hel:
+       cor_traces = cor.trace_fwd(lps_cor)   # two tracers alive at once
+       hel_traces = hel.trace_fwd(lps_hel)
+
+       # different tracers can also be driven from different Python threads
+       with ThreadPoolExecutor(max_workers=2) as pool:
+           futures = [pool.submit(cor.trace_fwd, lps_cor), pool.submit(hel.trace_fwd, lps_hel)]
+           results = [f.result() for f in futures]
+
+A few rules keep this safe:
+
+- Different instances can be used from different threads freely. One instance must not be reconfigured
+  (parameters, fields, :meth:`~mapflpy.tracer._Tracer.run`, :meth:`~mapflpy.tracer.Tracer.close`) from one
+  thread while another thread is tracing with it.
+- When several Python threads trace at once, give each tracer a small ``num_threads`` (for example ``1``)
+  so the threads do not oversubscribe the cores.
+- Tracers that integrate a scalar field (``integrate_along_fl_`` or ``max_along_fl_``) use process-wide
+  ``mapfl`` state, so their traces run one at a time (each still uses OpenMP).
 
 Tracer as Dictionary
 --------------------
@@ -71,7 +97,7 @@ classes, the magnetic field data should be set using the :attr:`~mapflpy.tracer.
 alternatively, the :meth:`~mapflpy.tracer._Tracer.load_fields` method).
 
 .. warning::
-    When using the :class:`~mapflpy.tracer.TracerMP` class, the magnetic field data
+    When using the (deprecated) :class:`~mapflpy.tracer.TracerMP` class, the magnetic field data
     **MUST** be set using filepaths. Numpy arrays are **NOT** supported, *e.g.*
 
 .. code-block:: python
@@ -107,19 +133,25 @@ or
 Tracing Fieldines
 -----------------
 
-Once a :class:`~mapflpy.tracer.Tracer` or :class:`~mapflpy.tracer.TracerMP`
-instance has been created, and the magnetic field data has been set, field lines
-can be traced using the :meth:`~mapflpy.tracer._Tracer.trace` method.
+Once a :class:`~mapflpy.tracer.Tracer` instance has been created, and the magnetic field data has
+been set, field lines can be traced using the :meth:`~mapflpy.tracer._Tracer.trace` method.
 
 .. note::
-   *Prior to tracing fieldlines the* :meth:`~mapflpy.tracer._Tracer.run` *method
-   must be called viz. to populate any changes made to the input params or magnetic
-   field data.*
+   *Changes made to the input params or magnetic field data are pushed to the Fortran tracer by*
+   :meth:`~mapflpy.tracer._Tracer.trace` *itself, so calling* :meth:`~mapflpy.tracer._Tracer.run`
+   *first is optional.* Only what changed is pushed: the field is copied again when a field array (or
+   its scales, ``cubic_``, ``domain_r_min_``, ``domain_r_max_`` or ``verbose_``) was replaced, and the
+   step parameters and scalar field when they changed. Changing the tracing direction pushes nothing.
 
-   With that said, the current "staleness" of the tracer instance can be checked using
+   The current "staleness" of the tracer instance can be checked using
    the :attr:`~mapflpy.tracer._Tracer.stale` property *i.e.* whether there have been
    any changes to the input parameters or magnetic field data since the last time the
    last :meth:`~mapflpy.tracer._Tracer.run` method was called.
+
+   An explicit :meth:`~mapflpy.tracer._Tracer.run` always pushes everything again. Call it after
+   editing a stored field array in place, since arrays are compared by identity. File-driven modes
+   (mesh, slice, and other output files) run when their inputs change or on an explicit
+   :meth:`~mapflpy.tracer._Tracer.run`, not on every implicit trace.
 
 .. code-block:: python
    :linenos:
@@ -134,8 +166,8 @@ can be traced using the :meth:`~mapflpy.tracer._Tracer.trace` method.
    print(tracer.stale)         # True, since a parameter has changed
 
 .. note::
-   If :meth:`~mapflpy.tracer._Tracer.trace` is called while the tracer is stale,
-   :meth:`~mapflpy.tracer._Tracer.run` will be called automatically.
+   If :meth:`~mapflpy.tracer._Tracer.trace` is called while the tracer is stale, the changed state is
+   pushed automatically (see above).
 
 .. code-block:: python
    :linenos:
@@ -225,8 +257,12 @@ are used to perform common "one-off" tracing tasks (similar, in many respects, t
 itself is used from the command line).
 
 Any additional keyword arguments (see function signature) provided within the calls
-to these scripts are passed to the instantiation of the :class:`~mapflpy.tracer.TracerMP` class,
-*i.e.* arguments used to set the mapfl parameters.
+to these scripts are passed to the instantiation of the :class:`~mapflpy.tracer.Tracer` class,
+*i.e.* arguments used to set the mapfl parameters (or ``num_threads``).
+
+.. note::
+   The ``timeout`` and ``context`` options were used by :class:`~mapflpy.tracer.TracerMP`. They are
+   still accepted by the scripts, but they are ignored and emit a :py:class:`DeprecationWarning`.
 
 .. code-block:: python
    :linenos:
@@ -264,6 +300,11 @@ or
        launch_points=lps,  # <-- passed to trace() method
        buffer_size=1000,   # <-- passed to trace() method
    )
+
+To map the end points of field lines launched from a phi, theta grid at constant radius, use
+:func:`~mapflpy.scripts.map_pt_forward` or :func:`~mapflpy.scripts.map_pt_backward`. Each creates one
+:class:`~mapflpy.tracer.Tracer` and traces the whole grid in a single multi-threaded call (``nproc``
+sets the number of OpenMP threads).
 
 This module also contains a script for performing interdomain tracing between
 two different magnetic field domains (*e.g.* coronal to heliospheric). A more

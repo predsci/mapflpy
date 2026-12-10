@@ -10,11 +10,9 @@ function to trace magnetic field lines across domain boundaries.
 import os
 
 # sphinx_gallery_start_ignore
-CONTEXT = 'spawn'
 if 'SPHINX_GALLERY_BUILD' not in os.environ:
     import matplotlib
     matplotlib.use('TkAgg')
-    CONTEXT = 'fork'
 # sphinx_gallery_end_ignore
 
 import matplotlib.pyplot as plt
@@ -51,8 +49,7 @@ launch_points = fetch_default_launch_points(n=100, r=1)
 final_traces, traced_to_boundary, boundary_recross = inter_domain_tracing(
     *cor_files,
     *hel_files,
-    launch_points=launch_points,
-    context=CONTEXT)
+    launch_points=launch_points)
 
 # %%
 # This call returns a tuple where the first element is the trace geometry. The remaining
