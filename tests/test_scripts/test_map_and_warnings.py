@@ -86,6 +86,23 @@ def test_map_pt_backward_matches_single_tracer_endpoints(field_paths):
     _check_map_pt_matches_single_tracer(field_paths, "b", run_backward_tracing, map_pt_backward)
 
 
+@pytest.mark.parametrize(("direction", "map_pt"), [("f", map_pt_forward), ("b", map_pt_backward)])
+def test_map_pt_clamps_nproc_to_the_thread_limit(field_paths, monkeypatch, direction, map_pt):
+    requested = []
+
+    def spy(*args, num_threads=None, **kwargs):
+        requested.append(num_threads)
+        return Tracer(*args, num_threads=1, **kwargs)
+
+    monkeypatch.setattr("mapflpy.scripts.Tracer", spy)
+    clamped = map_pt(*field_paths, _P1D, _T1D, radius=_RADIUS[direction], nproc=100000)
+    assert requested == [512]
+    monkeypatch.undo()
+    reference = map_pt(*field_paths, _P1D, _T1D, radius=_RADIUS[direction], nproc=1)
+    for new, old in zip(clamped, reference):
+        assert_array_equal(new, old)
+
+
 def _calls(field_paths, interdomain_paths):
     """Return one callable per public entry point that accepts ``timeout`` and ``context``."""
     lps = np.array([[1.5], [1.0], [1.0]])

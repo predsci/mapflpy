@@ -48,7 +48,7 @@ import numpy as np
 from numpy.typing import NDArray, ArrayLike
 
 from mapflpy.globals import DEFAULT_BUFFER_SIZE, Traces, Mapping, PathType, DirectionType, ContextType, SquashingFactor
-from mapflpy.tracer import Tracer
+from mapflpy.tracer import Tracer, _MAX_NUM_THREADS
 from mapflpy.utils import shift_phi_traces, shift_phi_lps, fetch_default_launch_points, modulo_twopi, get_half_mesh, calc_jacobian, calc_q
 from psi_io import interpolate_positions_from_hdf
 
@@ -370,6 +370,7 @@ def _map_pt(direction: DirectionType,
         The 1D phi positions [radians], the 1D theta positions [radians], and the radius.
     tracer_params : dict[str, Any]
         Keyword arguments for :class:`~mapflpy.tracer.Tracer` (``num_threads`` and mapfl parameters).
+        A ``num_threads`` above the limit of :class:`~mapflpy.tracer.Tracer` (512) is reduced to it.
 
     Returns
     -------
@@ -380,6 +381,10 @@ def _map_pt(direction: DirectionType,
     p2d, t2d = np.meshgrid(p1d, t1d)
     r2d = np.ones_like(p2d) * radius
     launch_points = np.stack([r2d.ravel(), t2d.ravel(), p2d.ravel()], axis=0)
+
+    num_threads = tracer_params.get('num_threads')
+    if isinstance(num_threads, int) and num_threads > _MAX_NUM_THREADS:
+        tracer_params = {**tracer_params, 'num_threads': _MAX_NUM_THREADS}
 
     with Tracer(*br_bt_bp, **tracer_params) as tracer:
         if direction == 'f':
@@ -441,7 +446,8 @@ def map_pt_forward(br: PathType,
         Ignored and deprecated since 2.0.0. The documented default was ``'fork'``.
     nproc : int, optional
         The number of OpenMP threads used to trace the grid. This should be equal to or less than
-        the number of threads that can be used on the machine. Default is ``4``.
+        the number of threads that can be used on the machine.
+        Values above 512 are reduced to 512. Default is ``4``.
     **mapfl_params : dict
         Additional tracing parameters passed to :class:`~mapflpy.tracer.Tracer`.
 
@@ -510,7 +516,8 @@ def map_pt_backward(br: PathType,
         Ignored and deprecated since 2.0.0. The documented default was ``'fork'``.
     nproc : int, optional
         The number of OpenMP threads used to trace the grid. This should be equal to or less than
-        the number of threads that can be used on the machine. Default is ``4``.
+        the number of threads that can be used on the machine.
+        Values above 512 are reduced to 512. Default is ``4``.
     **mapfl_params : dict
         Additional tracing parameters passed to :class:`~mapflpy.tracer.Tracer`.
 
