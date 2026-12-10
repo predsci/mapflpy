@@ -279,6 +279,7 @@ _LEAK_SCRIPT = """
 import json, sys
 import numpy as np
 cfg = json.loads(sys.argv[1])
+sys.path.append(cfg["root"])
 import mapflpy.fortran.mapflpy_fortran as compiled
 from tests.utils import _BASE_MESH_PARAMS, _MESH_RESO_MAPPING, _OLD_MAS_MAPPING, dipole_field
 mapfl = compiled.mapfl
@@ -353,12 +354,14 @@ def rss_growth_mib(
     float
         RSS growth in MiB over the measured cycles.
     """
-    cfg = {"res": res, "mas": mas, "cubic": cubic, "mode": mode, "leak": leak,
-           "iterations": _LEAK_ITERATIONS}
+    # The repository root is appended to the child's path, after site-packages, so that
+    # ``tests`` is importable while an installed mapflpy is not shadowed by the source tree.
     root = Path(__file__).resolve().parents[2]
+    cfg = {"res": res, "mas": mas, "cubic": cubic, "mode": mode, "leak": leak,
+           "iterations": _LEAK_ITERATIONS, "root": str(root)}
     out = subprocess.run(
         [sys.executable, "-c", _LEAK_SCRIPT, json.dumps(cfg)],
-        cwd=root, capture_output=True, text=True, check=True,
+        capture_output=True, text=True, check=True,
     )
     return float(out.stdout.strip().splitlines()[-1])
 
