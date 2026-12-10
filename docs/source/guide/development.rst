@@ -167,6 +167,16 @@ This runs the suite (with coverage, per the ``[tool.pytest.ini_options]`` settin
 ideal for iterating, but it tests the code as laid out in your checkout rather than as an installed,
 packaged artifact.
 
+The timing tests in ``tests/test_performance`` are excluded from the default run. Run them with:
+
+.. code-block:: bash
+
+    python -m pytest -m benchmark --no-cov tests/test_performance
+
+They need the MAS sample files from ``psi-data-utils`` (installed by the ``data`` extra) and skip
+when the files cannot be fetched. They print a ``mapflpy performance`` table of timings and
+never fail on speed, so the same command can be run before and after a change to compare them.
+
 ``make_build.py`` will also run ``pytest`` automatically after a successful build if a ``tests/``
 directory is present, so a single ``python tools/make_build.py`` doubles as a build-and-test command.
 

@@ -144,7 +144,10 @@ addopts = [
   "--cov-report=term-missing",
   "--maxfail=1",
   "--import-mode=importlib",
+  "-m",
+  "not benchmark",
 ]
+markers = ["benchmark: timing tests, excluded by default; run with -m benchmark"]
 
 # Coverage (pytest-cov) configuration
 # -----------------------------------
