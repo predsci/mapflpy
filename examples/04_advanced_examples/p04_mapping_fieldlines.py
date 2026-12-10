@@ -50,7 +50,8 @@ scalar_field_file = files.cor_t
 # theta (co-latitude) grid in radians. It accepts the same mapfl options and keywords
 # as the tracing routines (e.g. :class:`~mapflpy.tracer.Tracer`
 # or :func:`~mapflpy.scripts.run_forward_tracing`). Here the grid resolution is
-# 1 degree, which should map relatively quickly on four processors (5-20 seconds).
+# 1 degree, which maps within a few seconds on four threads (``nproc`` is the number of
+# OpenMP threads used by the tracer).
 
 # define the grid
 radius = 1.0

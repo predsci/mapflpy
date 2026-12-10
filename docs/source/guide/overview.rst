@@ -28,7 +28,8 @@ Tracer vs. TracerMP
 Every :class:`~mapflpy.tracer.Tracer` owns an independent Fortran tracer, so several instances (with
 different fields and parameters) can coexist in one process, and can be used from several Python
 threads. Use ``with Tracer(...) as tracer:`` (or call :meth:`~mapflpy.tracer.Tracer.close`) to release the
-Fortran memory as soon as a tracer is no longer needed.
+Fortran memory as soon as a tracer is no longer needed. :attr:`~mapflpy.tracer.Tracer.closed` tells
+whether a tracer has been closed; using a closed tracer raises a :py:class:`RuntimeError`.
 
 The :class:`~mapflpy.tracer.TracerMP` class was written when only one Fortran tracer could exist per
 process: each instance spawned a subprocess with its own copy of the Fortran module and talked to it

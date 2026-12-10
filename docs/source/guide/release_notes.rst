@@ -1,0 +1,62 @@
+.. _release_notes:
+
+Release Notes
+=============
+
+2.0.0 (unreleased)
+------------------
+
+New
+~~~
+
+- Any number of :class:`~mapflpy.tracer.Tracer` objects can exist in one process. Each owns an
+  independent Fortran tracer, so tracers with different fields and parameters do not affect one
+  another (see :ref:`overview`).
+- Tracing is parallel. One call traces all launch points on several cores with OpenMP; the
+  ``num_threads`` keyword and property of :class:`~mapflpy.tracer.Tracer` set the thread count
+  (``None``, the default, uses the OpenMP default; the maximum is 512).
+- :class:`~mapflpy.tracer.Tracer` is thread-safe and releases the Python GIL while tracing, so
+  different tracers can trace at the same time from different Python threads.
+- :class:`~mapflpy.tracer.Tracer` is a context manager and gains
+  :meth:`~mapflpy.tracer.Tracer.close` and :attr:`~mapflpy.tracer.Tracer.closed`.
+- Invalid input (non-finite launch points, non-monotonic scales, unsupported staggering, missing
+  files, non-positive step sizes) raises a Python exception before the Fortran code is entered.
+
+Changed
+~~~~~~~
+
+- :func:`~mapflpy.scripts.run_forward_tracing`, :func:`~mapflpy.scripts.run_backward_tracing`,
+  :func:`~mapflpy.scripts.run_fwdbwd_tracing` and :func:`~mapflpy.scripts.inter_domain_tracing`
+  trace in the current process with :class:`~mapflpy.tracer.Tracer` and no longer start a
+  subprocess.
+- :func:`~mapflpy.scripts.map_pt_forward` and :func:`~mapflpy.scripts.map_pt_backward` trace the
+  whole grid with one tracer; ``nproc`` is the number of OpenMP threads (values above 512 are
+  reduced to 512).
+- :func:`~mapflpy.scripts.map_field_lines_in_parallel` runs its chunks on Python threads.
+- The ``mapfl`` Fortran source is built from the public `MapFL <https://github.com/predsci/MapFL>`_
+  repository (a git submodule) with OpenMP enabled (see :ref:`development`).
+
+Deprecated
+~~~~~~~~~~
+
+- :class:`~mapflpy.tracer.TracerMP` emits a :py:class:`DeprecationWarning`. Use
+  :class:`~mapflpy.tracer.Tracer`.
+- The ``timeout`` and ``context`` arguments of the tracing scripts are ignored and emit a
+  :py:class:`DeprecationWarning` when passed.
+
+Removed
+~~~~~~~
+
+- The limit of one :class:`~mapflpy.tracer.Tracer` per process. Code that relied on a second
+  instance raising an error no longer gets that error.
+- The ``flush_state`` decorator in :mod:`mapflpy.tracer`, and the ``run``, ``init``, ``trace`` and
+  ``print_stats`` entry points of the compiled ``mapflpy_fortran`` module (both internal).
+
+Fixed
+~~~~~
+
+- :func:`~mapflpy.utils.get_fieldline_polarity` took the sign of :math:`B_r` for some open field
+  lines from another line's footpoint when a set mixed inner-to-outer and outer-to-inner lines.
+  Each open line now takes its polarity from its own inner-boundary footpoint.
+- :meth:`~mapflpy.tracer._Tracer.trace_fwd` and :meth:`~mapflpy.tracer._Tracer.trace_bwd` always
+  trace in the direction they name, also when several threads share one tracer.
