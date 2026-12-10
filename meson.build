@@ -87,6 +87,7 @@ f2py_wrapped = custom_target(
 py.extension_module(
   'mapflpy_fortran',
   [
+    'src/mapflpy_state.f90',
     'src/mapflpy_fortran.f90',
     'extern/MapFL/src/psi_io.f90',
     'extern/MapFL/src/mapfl.f',
