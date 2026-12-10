@@ -188,7 +188,7 @@ directory is present, so a single ``python tools/make_build.py`` doubles as a bu
     :ref:`local-ci`, which install the *repaired wheel* into a clean environment before testing.
 
 
-Comparing performance between commits
+Comparing Performance Between Commits
 -------------------------------------
 
 The timing tests compare rows inside one run of the current code. To compare *commits*, use
@@ -288,7 +288,8 @@ Nox also exposes convenience sessions that chain the individual steps into a sin
     The build/repair/test chain followed by type checking (``mypy``) and linting (``ruff``).
 
 Standalone quality sessions are available too: ``nox -s lint`` (Ruff), ``nox -s types`` (mypy),
-``nox -s sdist`` (source distribution only), and ``nox -s docs`` (docs against an installed wheel).
+``nox -s sdist`` (source distribution only), ``nox -s docs`` (docs against an installed wheel), and
+``nox -s compare`` (timings of two or more commits side by side).
 
 .. note::
 
@@ -322,6 +323,9 @@ and CI.
    * - ``make_intersphinx.py``
      - Occasional
      - Download/refresh the intersphinx inventory (``objects.inv``) files used for cross-project links.
+   * - ``compare_performance.py``
+     - Occasional
+     - Build two or more git refs and print the timings of a fixed set of tracing jobs side by side.
    * - ``pyproject_version.py``
      - Internal
      - Print the project version read from ``pyproject.toml``.

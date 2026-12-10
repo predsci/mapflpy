@@ -610,7 +610,7 @@ def compute_q_on_surface(b_files, direction='fwd', nproc=4, trace_radius=1, p_ar
     direction : str
         either "fwd," "bwd," or "fwdbwd" to specify what direction of tracing (last is averaged)
     nproc: int, optional
-        The number of processes to spawn. This should be equal to or less than the number of threads that can be used on the machine.
+        The number of OpenMP threads used to trace the grid. This should be equal to or less than the number of threads that can be used on the machine.
     trace_radius : float, optional
         The radius from which to map. Defaults to 1.
     p_arr : ndarray,  optional
