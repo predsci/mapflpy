@@ -119,6 +119,28 @@ def build(session: nox.Session) -> None:
     )
 
 
+@nox.session(venv_backend='conda|mamba|micromamba', python=SYS_PYTHON)
+def compare(session: nox.Session) -> None:
+    """Compare tracing performance between git refs.
+
+    .. note::
+       Refs are passed after ``--``: ``nox -s compare -- v1.3.0 HEAD --repeats 3``.
+       Only committed code is measured.
+    """
+    _build_env(session)
+    session.conda_install(
+        *pyproject["build-system"].get("requires", []),
+        *pyproject["project"].get("optional-dependencies", {}).get("build", []),
+        channel="conda-forge",
+    )
+    session.install("numpy", "psi-io", "psi-data-utils")
+    session.run(
+        "python", (PROJECT_NAME_PATH / "tools" / "compare_performance.py").as_posix(),
+        *session.posargs,
+        external=False,
+    )
+
+
 @nox.session(python=SYS_PYTHON)
 def repair(session: nox.Session) -> None:
     """Repair wheels in dist/ into wheelhouse/ using the OS-specific tool."""

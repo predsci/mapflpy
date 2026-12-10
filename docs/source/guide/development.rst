@@ -188,6 +188,32 @@ directory is present, so a single ``python tools/make_build.py`` doubles as a bu
     :ref:`local-ci`, which install the *repaired wheel* into a clean environment before testing.
 
 
+Comparing performance between commits
+-------------------------------------
+
+The timing tests compare rows inside one run of the current code. To compare *commits*, use
+``tools/compare_performance.py``. It builds each git ref in a temporary copy of the repository,
+runs one fixed set of tracing jobs on every build and prints the timings side by side:
+
+.. code-block:: bash
+
+    python tools/compare_performance.py v1.3.0 HEAD --repeats 3
+    nox -s compare -- v1.3.0 HEAD
+
+The first ref is the baseline; without refs the tool compares ``main`` with ``HEAD``. Each job is
+timed after a warm-up call and the minimum of ``--repeats`` calls is reported. The table has a
+seconds column per ref and a ratio column per other ref, where the ratio is the baseline seconds
+divided by the ref seconds, so a value above 1 means faster than the baseline. A ``-`` marks a job
+the ref's API does not have. The last line states whether the traced end positions are identical
+across refs. ``--inter-domain`` adds the ``inter_domain_tracing`` job, which downloads the
+heliospheric files, and ``--keep`` keeps the temporary build folder.
+
+.. note::
+
+    Only committed code is measured; uncommitted changes in the working tree are ignored. The
+    tool is for developers and is not part of the CI workflows.
+
+
 Building the Documentation Locally
 ----------------------------------
 
