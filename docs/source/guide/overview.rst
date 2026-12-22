@@ -99,8 +99,8 @@ The one exception to this is the magnetic field data itself, which should be set
    # load magnetic field data from HDF files
    # read_hdf_by_value returns the data array followed by any scale arrays
    # e.g. values, r_scale, t_scale, p_scale
-   br, *br_scales = read_hdf_by_value(ifile="br_file.h5")
-   bt, *bt_scales = read_hdf_by_value(ifile="bt_file.h5")
+   br, *br_scales = read_hdf_by_value("br_file.h5")
+   bt, *bt_scales = read_hdf_by_value("bt_file.h5")
    bp = "bp_file.h5"
 
    tracer = Tracer()
@@ -108,8 +108,8 @@ The one exception to this is the magnetic field data itself, which should be set
    tracer.bt = bt, *bt_scales
    tracer.bp = bp  # can be a filepath
 
-Tracing Fieldines
------------------
+Tracing Fieldlines
+------------------
 
 Once a :class:`~mapflpy.tracer.Tracer` instance has been created, and the magnetic field data has
 been set, field lines can be traced using the :meth:`~mapflpy.tracer.Tracer.trace` method.
@@ -136,16 +136,17 @@ been set, field lines can be traced using the :meth:`~mapflpy.tracer.Tracer.trac
 
    from mapflpy.tracer import Tracer
 
-   tracer = Tracer()
+   tracer = Tracer("br_file.h5", "bt_file.h5", "bp_file.h5")
    print(tracer.stale)         # True, since nothing has been run yet
-   tracer.run()                # run the tracer to initialize
+   tracer.run()                # push the fields and parameters (needs all three fields)
    print(tracer.stale)         # False, since tracer is up-to-date
    tracer['ds_min_'] = 0.0001  # change a parameter
    print(tracer.stale)         # True, since a parameter has changed
 
 .. note::
    If :meth:`~mapflpy.tracer.Tracer.trace` is called while the tracer is stale, the changed state is
-   pushed automatically (see above).
+   pushed automatically (see above). :attr:`~mapflpy.tracer.Tracer.stale` stays ``True`` until
+   :meth:`~mapflpy.tracer.Tracer.run` is called.
 
 .. code-block:: python
    :linenos:
@@ -161,26 +162,35 @@ been set, field lines can be traced using the :meth:`~mapflpy.tracer.Tracer.trac
 
    tracer = Tracer()
    tracer.load_fields( ... )            # load magnetic field data
-   tracer.trace(lps, buffer_size=1000)  # will call run() if stale
+   tracer.trace(lps, buffer_size=1000)  # pushes any changed state first
 
-Traces can be performed "forward" or "backward" by calling the
-:meth:`~mapflpy.tracer.Tracer.set_tracing_direction` method with either
-``'f'`` (forward) or ``'b'`` (backward).
-
-*Two separate calls must be made to trace in both directions. The resulting
-trace geometry must then be combined manually.* With that said, a utility function
-:func:`~mapflpy.utils.combine_fwd_bwd_traces` is provided to help with this
-common use case.
+The direction of a trace can be chosen per call with :meth:`~mapflpy.tracer.Tracer.trace_fwd`
+(forward), :meth:`~mapflpy.tracer.Tracer.trace_bwd` (backward) and
+:meth:`~mapflpy.tracer.Tracer.trace_fbwd` (both directions, combined into one
+:class:`~mapflpy.globals.Traces` object).
 
 .. code-block:: python
    :linenos:
 
    from mapflpy.tracer import Tracer
-   from mapflpy.utils import combine_fwd_bwd_traces
 
    tracer = Tracer()
    lps = [ ... ]                           # launch points
    tracer.load_fields( ... )               # load magnetic field data
+   fwd_traces = tracer.trace_fwd(lps)
+   bwd_traces = tracer.trace_bwd(lps)
+   combined = tracer.trace_fbwd(lps)       # forward and backward, correctly ordered
+
+Plain :meth:`~mapflpy.tracer.Tracer.trace` follows the direction stored on the tracer, which is set
+with :meth:`~mapflpy.tracer.Tracer.set_tracing_direction` using either ``'f'`` (forward) or ``'b'``
+(backward). Two traces made this way can be joined with
+:func:`~mapflpy.utils.combine_fwd_bwd_traces`.
+
+.. code-block:: python
+   :linenos:
+
+   from mapflpy.utils import combine_fwd_bwd_traces
+
    tracer.set_tracing_direction('f')       # set to forward tracing
    fwd_traces = tracer.trace(lps)
    tracer.set_tracing_direction('b')       # set to backward tracing
@@ -213,7 +223,7 @@ Example of iterating through a series of states within a time-dependent run:
            bt=f"bt_0000{state}.h5",
            bp=f"bp_0000{state}.h5"
        )
-       traces.append(tracer.trace(lps, buffer_size=1000))  # will call run() if stale
+       traces.append(tracer.trace(lps, buffer_size=1000))  # pushes the new fields first
 
 The result of :meth:`~mapflpy.tracer.Tracer.trace` is a :class:`~mapflpy.globals.Traces` object –
 a named-tuple-like container for the traced fieldlines. This structure contains the following attributes:
@@ -222,10 +232,14 @@ a named-tuple-like container for the traced fieldlines. This structure contains 
   radial-theta-phi coordinates of the traces where **N** is the buffer size, and **M** is
   the number of fieldlines. *(Note, to preserve a homogeneous array, field lines shorter
   than **N** are NaN padded).*
-- ``start_pos`` : an **M x 3** array of the starting positions of each fieldline.
-- ``end_pos`` : an **M x 3** array of the ending positions of each fieldline.
+- ``start_pos`` : a **3 x M** array of the starting positions of each fieldline.
+- ``end_pos`` : a **3 x M** array of the ending positions of each fieldline.
 - ``traced_to_boundary`` : a boolean array of length **M** indicating whether each fieldline
-  traced to a boundary (True) or was terminated early due to step-size constraints (False).
+  traced to a boundary (True) or stopped before reaching one (False), for example because the
+  buffer was too small.
+- ``integral`` : an array of length **M** with the integral along each fieldline. By default this
+  is the fieldline length; ``integrate_along_fl_``, ``scalar_input_file_``,
+  ``weight_integral_by_area_`` and ``max_along_fl_`` change what is integrated.
 
 Using Scripts
 -------------
@@ -320,7 +334,7 @@ A few general notes about this function:
        launch_points=lps,
        r_interface=30.0,         # <-- radial location of domain interface [R_sun]
        helio_shift=pi/6,         # <-- longitudinal shift between domains [rad]
-       rtol_=1e-6,               # <-- relative tolerance used to determine when
+       rtol=1e-6,                # <-- relative tolerance used to determine when
                                  #     a fieldline has crossed the interface boundary
    )
 
