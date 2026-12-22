@@ -134,6 +134,30 @@ The ``mapfl`` Source and the OpenMP Build
 The build compiles ``extern/MapFL/src/mapfl.f`` and ``extern/MapFL/src/psi_io.f90`` as they are. The
 extension is compiled with OpenMP, which is what lets one trace call use several cores.
 
+.. _mapfl-sf-race:
+
+.. warning::
+
+    ``tracefl`` in ``mapfl.f`` declares a local variable with an initializer
+    (``real(r_typ) :: sf=1._r_typ,sf1,sf2,bmag1,bmag2``). An initialized local variable is implicitly
+    ``save`` in Fortran, so ``sf`` is one static variable shared by all OpenMP threads. It holds the
+    scalar-field value of the current step, so threads that trace at the same time can overwrite each
+    other's value while integrating a scalar field along field lines.
+
+    The release build (``buildtype=release``, ``-O3``) does not have this race: the compiler removes
+    the static variable. This was checked on gfortran 15.3.0 on arm64 by comparing the machine code of
+    ``mapfl.f`` with and without the initializer; the two are the same apart from symbol numbering.
+
+    An unoptimized build keeps the static variable and gives wrong results. With ``FFLAGS=-O0``, 8
+    threads and 2304 launch points, 1185 of the integrated values differed from the single-threaded
+    result, and the area-weighted and maximum modes were wrong as well.
+
+    Do not use an unoptimized build for multi-threaded tracing with a scalar field. Another compiler,
+    compiler version or platform has not been checked. To check one with gfortran, search the built
+    extension for the static symbol, which gfortran names ``sf.0``:
+    ``nm mapflpy/fortran/mapflpy_fortran*.so | grep 'sf\.[0-9]'`` prints nothing when the variable is
+    gone. The fix belongs upstream: drop the initializer from the declaration.
+
 To move the pin to a newer ``mapfl``:
 
 .. code-block:: bash
