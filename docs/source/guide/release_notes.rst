@@ -32,15 +32,8 @@ Changed
 - :func:`~mapflpy.scripts.map_pt_forward` and :func:`~mapflpy.scripts.map_pt_backward` trace the
   whole grid with one tracer; ``nproc`` is the number of OpenMP threads (values above 512 are
   reduced to 512).
-- :func:`~mapflpy.scripts.map_field_lines_in_parallel` runs its chunks on Python threads.
 - The ``mapfl`` Fortran source is built from the public `MapFL <https://github.com/predsci/MapFL>`_
   repository (a git submodule) with OpenMP enabled (see :ref:`development`).
-
-Deprecated
-~~~~~~~~~~
-
-- The ``timeout`` and ``context`` arguments of the tracing scripts are ignored and emit a
-  :py:class:`DeprecationWarning` when passed.
 
 Removed
 ~~~~~~~
@@ -48,6 +41,14 @@ Removed
 - The ``TracerMP`` class (and its gallery section). It started one subprocess per instance and is no
   longer needed. Use :class:`~mapflpy.tracer.Tracer`, which traces with
   ``Tracer(..., num_threads=...)``.
+- ``map_field_lines_in_parallel`` from :mod:`mapflpy.scripts`. Use
+  :func:`~mapflpy.scripts.map_pt_forward` or :func:`~mapflpy.scripts.map_pt_backward`, or one
+  :class:`~mapflpy.tracer.Tracer` call with ``num_threads``.
+- The ``timeout`` and ``context`` options of the tracing scripts, and ``ContextType`` from
+  :mod:`mapflpy.globals`. They are no longer named parameters. A call that still passes them by
+  keyword hands them to :class:`~mapflpy.tracer.Tracer` as unrecognized parameters, which are
+  ignored. ``nproc`` is now the seventh positional parameter of
+  :func:`~mapflpy.scripts.map_pt_forward` and :func:`~mapflpy.scripts.map_pt_backward`.
 - ``MAGNETIC_FIELD_PATHS`` from :mod:`mapflpy.globals`, which only ``TracerMP`` used.
 - The limit of one :class:`~mapflpy.tracer.Tracer` per process. Code that relied on a second
   instance raising an error no longer gets that error.

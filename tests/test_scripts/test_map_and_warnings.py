@@ -1,16 +1,15 @@
-"""Tests for the ``map_pt_*`` helpers and the deprecated ``timeout`` and ``context`` options."""
+"""Tests for the ``map_pt_*`` helpers and the removal of ``timeout``, ``context`` and the pooled mapper."""
 from __future__ import annotations
 
-from functools import partial
-import warnings
+import inspect
 
 import numpy as np
 from numpy.testing import assert_array_equal
 import pytest
 
-from mapflpy.scripts import (inter_domain_tracing, map_field_lines_in_parallel, map_pt_backward,
-                             map_pt_forward, run_backward_tracing, run_forward_tracing,
-                             run_fwdbwd_tracing)
+import mapflpy.globals
+import mapflpy.scripts
+from mapflpy.scripts import map_pt_backward, map_pt_forward
 from mapflpy.tracer import Tracer
 from psi_io import wrhdf_3d
 from tests.utils import _BASE_MESH_PARAMS, _DOMAIN_RANGES, _OLD_MAS_MAPPING, dipole_field
@@ -53,8 +52,8 @@ def _grid_launch_points(direction):
     return np.stack([r2d.ravel(), t2d.ravel(), p2d.ravel()], axis=0), p2d.shape
 
 
-def _check_map_pt_matches_single_tracer(field_paths, direction, script, map_pt):
-    """Compare ``map_pt`` with one tracer and with the thread-pool route for ``script``."""
+def _check_map_pt_matches_single_tracer(field_paths, direction, map_pt):
+    """Compare ``map_pt`` with one tracer."""
     lps, shape = _grid_launch_points(direction)
     with Tracer(*field_paths, num_threads=1) as tracer:
         solo = tracer.trace_fwd(lps, buffer_size=3) if direction == "f" \
@@ -70,20 +69,13 @@ def _check_map_pt_matches_single_tracer(field_paths, direction, script, map_pt):
     assert mapping.integral.shape == shape
     assert_array_equal(mapping.integral.ravel(), solo.integral)
 
-    trace_function = partial(script, *field_paths, buffer_size=3, num_threads=1)
-    r2d = np.full(shape, _RADIUS[direction])
-    p2d, t2d = np.meshgrid(_P1D, _T1D)
-    pooled = map_field_lines_in_parallel(trace_function, r2d, t2d, p2d, nproc=3)
-    for new, old in zip(mapping, pooled):
-        assert_array_equal(new, old)
-
 
 def test_map_pt_forward_matches_single_tracer_endpoints(field_paths):
-    _check_map_pt_matches_single_tracer(field_paths, "f", run_forward_tracing, map_pt_forward)
+    _check_map_pt_matches_single_tracer(field_paths, "f", map_pt_forward)
 
 
 def test_map_pt_backward_matches_single_tracer_endpoints(field_paths):
-    _check_map_pt_matches_single_tracer(field_paths, "b", run_backward_tracing, map_pt_backward)
+    _check_map_pt_matches_single_tracer(field_paths, "b", map_pt_backward)
 
 
 @pytest.mark.parametrize(("direction", "map_pt"), [("f", map_pt_forward), ("b", map_pt_backward)])
@@ -103,45 +95,15 @@ def test_map_pt_clamps_nproc_to_the_thread_limit(field_paths, monkeypatch, direc
         assert_array_equal(new, old)
 
 
-def _calls(field_paths, interdomain_paths):
-    """Return one callable per public entry point that accepts ``timeout`` and ``context``."""
-    lps = np.array([[1.5], [1.0], [1.0]])
-    return {
-        "forward": lambda **kw: run_forward_tracing(*field_paths, lps, buffer_size=50, **kw),
-        "backward": lambda **kw: run_backward_tracing(*field_paths, lps, buffer_size=50, **kw),
-        "fwdbwd": lambda **kw: run_fwdbwd_tracing(*field_paths, lps, buffer_size=50, **kw),
-        "map_pt_forward": lambda **kw: map_pt_forward(*field_paths, _P1D[:2], _T1D[:2],
-                                                      nproc=1, **kw),
-        "map_pt_backward": lambda **kw: map_pt_backward(*field_paths, _P1D[:2], _T1D[:2],
-                                                        radius=9.5, nproc=1, **kw),
-        "inter_domain": lambda **kw: inter_domain_tracing(*interdomain_paths, lps,
-                                                          buffer_size=50, **kw),
-    }
+@pytest.mark.parametrize("map_pt", [map_pt_forward, map_pt_backward])
+def test_map_pt_signatures_have_no_timeout_or_context(map_pt):
+    names = list(inspect.signature(map_pt).parameters)
+    assert "timeout" not in names
+    assert "context" not in names
+    assert names[names.index("radius") + 1] == "nproc"
 
 
-@pytest.fixture
-def entry_points(field_paths, interdomain_paths):
-    """Map each public entry point to a callable taking only the options under test."""
-    return _calls(field_paths, interdomain_paths)
-
-
-@pytest.mark.parametrize("name", ["forward", "backward", "fwdbwd", "map_pt_forward",
-                                  "map_pt_backward", "inter_domain"])
-@pytest.mark.parametrize("options", [{"timeout": 5.0}, {"context": "spawn"},
-                                     {"timeout": 5.0, "context": "fork"}],
-                         ids=["timeout", "context", "both"])
-def test_scripts_warn_on_timeout_and_context(entry_points, name, options):
-    with pytest.warns(DeprecationWarning, match="ignored") as record:
-        entry_points[name](**options)
-    ours = [w for w in record if "ignored" in str(w.message)]
-    assert len(ours) == 1
-    assert all(key in str(ours[0].message) for key in options)
-    assert ours[0].filename == __file__
-
-
-@pytest.mark.parametrize("name", ["forward", "backward", "fwdbwd", "map_pt_forward",
-                                  "map_pt_backward", "inter_domain"])
-def test_scripts_do_not_warn_without_timeout_or_context(entry_points, name):
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        entry_points[name]()
+def test_scripts_module_has_no_removed_names():
+    assert not hasattr(mapflpy.scripts, "map_field_lines_in_parallel")
+    assert not hasattr(mapflpy.scripts, "_warn_ignored_options")
+    assert not hasattr(mapflpy.globals, "ContextType")

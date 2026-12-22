@@ -17,7 +17,6 @@ Key interfaces:
 - :func:`inter_domain_tracing`
 - :func:`map_pt_forward`, :func:`map_pt_backward` (map a phi, theta grid at constant radius
   with one multi-threaded trace call)
-- :func:`map_field_lines_in_parallel` (thread pool over chunks of launch points)
 
 .. note::
    This module is designed to encapsulate standard "one-off" tracing workflows, *i.e.*:
@@ -26,28 +25,21 @@ Key interfaces:
    - one or more tracing calls are performed on a set of launch points (with or without additional post-processing logic),
    - and, lastly, the tracing object(s) is closed and the resultant traces are returned.
 
-.. deprecated:: 2.0.0
-   The ``timeout`` and ``context`` options (formerly used by the multiprocessing tracer,
-   which was removed) are ignored. They remain in the signatures, and a
-   :py:class:`DeprecationWarning` is emitted when they are passed.
-
 Examples
 --------
 >>> from mapflpy.scripts import run_forward_tracing
 >>> traces = run_forward_tracing(br_path, bt_path, bp_path)  # doctest: +SKIP
 """
 from __future__ import annotations
-import concurrent.futures
 import copy
-import warnings
 from contextlib import ExitStack
 from functools import partial
-from typing import Any, Optional, Iterable, Tuple, Callable
+from typing import Any, Optional, Iterable, Tuple
 
 import numpy as np
 from numpy.typing import NDArray, ArrayLike
 
-from mapflpy.globals import DEFAULT_BUFFER_SIZE, Traces, Mapping, PathType, DirectionType, ContextType, SquashingFactor
+from mapflpy.globals import DEFAULT_BUFFER_SIZE, Traces, Mapping, PathType, DirectionType, SquashingFactor
 from mapflpy.tracer import Tracer, _MAX_NUM_THREADS
 from mapflpy.utils import shift_phi_traces, shift_phi_lps, fetch_default_launch_points, modulo_twopi, get_half_mesh, calc_jacobian, calc_q
 from psi_io import interpolate_positions_from_hdf
@@ -59,52 +51,6 @@ __all__ = [
     "inter_domain_tracing",
     "_inter_domain_tracing"
 ]
-
-_UNSET: Any = object()
-"""Sentinel default that marks an omitted ``timeout`` or ``context``."""
-
-_IGNORED_OPTIONS = ("timeout", "context")
-
-
-def _warn_ignored_options(**passed: object) -> None:
-    """
-    Warn that ``timeout`` and ``context`` were passed and are ignored.
-
-    Parameters
-    ----------
-    **passed : object
-        The values of ``timeout`` and ``context``; ones equal to :data:`_UNSET` were not passed.
-
-    Warns
-    -----
-    DeprecationWarning
-        If any value was passed. The warning points at the caller of the public function.
-    """
-    names = [name for name in _IGNORED_OPTIONS if passed.get(name, _UNSET) is not _UNSET]
-    if names:
-        msg = (f"{' and '.join(repr(n) for n in names)} {'is' if len(names) == 1 else 'are'} "
-               "ignored and deprecated since 2.0.0: Tracer runs in-process, so there is no "
-               "subprocess to configure.")
-        warnings.warn(msg, DeprecationWarning, stacklevel=3)
-
-
-def _extract_ignored_options(kwargs: dict[str, Any]) -> dict[str, Any]:
-    """
-    Remove ``timeout`` and ``context`` from ``kwargs`` so that they are not forwarded.
-
-    Parameters
-    ----------
-    kwargs : dict[str, Any]
-        Keyword arguments destined for :class:`~mapflpy.tracer.Tracer`; modified in place.
-
-    Returns
-    -------
-    popped : dict[str, Any]
-        The removed values, :data:`_UNSET` for each option that was absent; pass it to
-        :func:`_warn_ignored_options`.
-    """
-    return {name: kwargs.pop(name, _UNSET) for name in _IGNORED_OPTIONS}
-
 
 def run_forward_tracing(br: PathType,
                         bt: PathType,
@@ -138,24 +84,17 @@ def run_forward_tracing(br: PathType,
         Buffer size for trace geometry. Default is 2000.
     **kwargs
         Additional keyword arguments to be passed to the :class:`~mapflpy.tracer.Tracer`
-        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters). ``timeout`` and
-        ``context`` are accepted but ignored.
+        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters).
 
     Returns
     -------
     Traces
         A `Traces` object containing the results of the forward tracing.
 
-    Warns
-    -----
-    DeprecationWarning
-        If ``timeout`` or ``context`` is passed in ``**kwargs``; both are ignored.
-
     See Also
     --------
     :meth:`~mapflpy.tracer._Tracer.trace_fwd`
     """
-    _warn_ignored_options(**_extract_ignored_options(kwargs))
     with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_fwd(launch_points, buffer_size)
 
@@ -192,24 +131,17 @@ def run_backward_tracing(br: PathType,
         Buffer size for trace geometry. Default is 2000.
     **kwargs
         Additional keyword arguments to be passed to the :class:`~mapflpy.tracer.Tracer`
-        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters). ``timeout`` and
-        ``context`` are accepted but ignored.
+        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters).
 
     Returns
     -------
     Traces
         A `Traces` object containing the results of the forward tracing.
 
-    Warns
-    -----
-    DeprecationWarning
-        If ``timeout`` or ``context`` is passed in ``**kwargs``; both are ignored.
-
     See Also
     --------
     :meth:`~mapflpy.tracer._Tracer.trace_bwd`
     """
-    _warn_ignored_options(**_extract_ignored_options(kwargs))
     with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_bwd(launch_points, buffer_size)
 
@@ -247,110 +179,19 @@ def run_fwdbwd_tracing(br: PathType,
         Buffer size for trace geometry. Default is 2000.
     **kwargs
         Additional keyword arguments to be passed to the :class:`~mapflpy.tracer.Tracer`
-        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters). ``timeout`` and
-        ``context`` are accepted but ignored.
+        initialization (*e.g.*, ``num_threads`` or ``mapfl`` parameters).
 
     Returns
     -------
     Traces
         A `Traces` object containing the results of the forward tracing.
 
-    Warns
-    -----
-    DeprecationWarning
-        If ``timeout`` or ``context`` is passed in ``**kwargs``; both are ignored.
-
     See Also
     --------
     :meth:`~mapflpy.tracer._Tracer.trace_fbwd`
     """
-    _warn_ignored_options(**_extract_ignored_options(kwargs))
     with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_fbwd(launch_points, buffer_size)
-
-
-def map_field_lines_in_parallel(trace_function: Callable,
-                                r_in: ArrayLike,
-                                t_in: ArrayLike,
-                                p_in: ArrayLike,
-                                nproc: int = 4):
-    """Map field lines from r, t, p positions in parallel using a given tracing script.
-
-    The `trace_function` is a callable function that wraps the desired mapflpy script that uses
-    :class:`~mapflpy.tracer.Tracer` in the background. It must only accept one argument
-    (`launch_points`) and otherwise wraps a tracing script that is defined with any specific keywords
-    that determine how the trace is done.
-    Currently only :func:`run_forward_tracing`, :func:`run_backward_tracing` make sense to wrap here.
-
-    .. tip::
-       Every chunk is traced by its own thread, and each :class:`~mapflpy.tracer.Tracer` also
-       traces with OpenMP threads by default. Create the tracer in the wrapped function with
-       ``num_threads=1`` (for example ``run_forward_tracing(..., num_threads=1)``) so the
-       ``nproc`` threads do not oversubscribe the cores. For mapping a phi, theta grid, prefer
-       :func:`map_pt_forward` and :func:`map_pt_backward`: they trace all points with one
-       tracer in one multi-threaded call, which is faster and uses less memory.
-
-    The r,t,p input arrays can be any shape (1D, 2D, 3D, etc.) as long as it is consistent.
-
-    .. warning::
-       The wrapped trace function should specify the `buffer_size` keyword to a small number (e.g. 3)
-       since the trace geometry is not used anyway. This is essential for keeping the memory footprint
-       small and for the mapping to compute as quickly as possible.
-
-    Parameters
-    ----------
-    trace_function : Callable
-        A function that wraps the mapflpy forward or backwards tracing script to call in parallel
-        (:func:`run_forward_tracing`, :func:`run_backward_tracing`) and sets the desired parameters to
-        run the wrapped script with.
-        Only the endpoints are used, so only one of forward or backwards mapping makes sense.
-    r_in : ArrayLike
-        An N-Dimensional array of radial positions to map from.
-    t_in : ArrayLike
-        An N-Dimensional array of theta positions to map from (shape must match `r_in`).
-    p_in : ArrayLike
-        An N-Dimensional array of phi positions to map from (shape must match `r_in`).
-    nproc : int, optional
-        The number of Python threads (one per chunk of launch points). This should be equal to or
-        less than the number of cores that can be used on the machine.
-
-    Returns
-    -------
-    mapping : :class:`~mapflpy.globals.Mapping`
-        A namedtuple containing the mapping results (:class:`mapflpy.globals.Mapping`).
-
-    See Also
-    --------
-    :func:`map_pt_forward`
-    :func:`map_pt_backward`
-    :func:`run_forward_tracing`
-    :func:`run_backward_tracing`
-    """
-
-    # convert the r,t,p positions to a list of launchpoints split into nproc chunks
-    r1d = r_in.ravel()
-    t1d = t_in.ravel()
-    p1d = p_in.ravel()
-    lp_all = np.stack([r1d, t1d, p1d], axis=0)
-    lp_chunks = np.array_split(lp_all, nproc, axis=1)
-
-    # run the mapping function on nprocs
-    with concurrent.futures.ThreadPoolExecutor(max_workers=nproc) as executor:
-        results = list(executor.map(trace_function, lp_chunks))
-
-    # collect the results back into one array
-    end_pos_1d = np.concatenate([result.end_pos for result in results], axis=1)
-    traced_to_boundary_1d = np.concatenate([result.traced_to_boundary for result in results])
-    integral_1d = np.concatenate([result.integral for result in results])
-
-    # reshape and return the Mapping object
-    r_out = np.reshape(end_pos_1d[0, :], r_in.shape)
-    t_out = np.reshape(end_pos_1d[1, :], t_in.shape)
-    p_out = np.reshape(end_pos_1d[2, :], p_in.shape)
-    traced_to_boundary = np.reshape(traced_to_boundary_1d, r_in.shape)
-    integral = np.reshape(integral_1d, r_in.shape)
-
-    return Mapping(r_out, t_out, p_out, traced_to_boundary, integral)
 
 
 def _map_pt(direction: DirectionType,
@@ -405,8 +246,6 @@ def map_pt_forward(br: PathType,
                    p1d: ArrayLike,
                    t1d: ArrayLike,
                    radius: float = 1.0,
-                   timeout: float = _UNSET,
-                   context: Optional[ContextType] = _UNSET,
                    nproc: int = 4,
                    **mapfl_params) -> Mapping:
     """Map field lines forwards on a phi, theta grid at constant radius.
@@ -422,7 +261,7 @@ def map_pt_forward(br: PathType,
     Notes
     -----
     This is a very specific helper function for a common task. Generic mappings
-    can be built by wrapping :func:`map_field_lines_in_parallel`.
+    can be built with :class:`~mapflpy.tracer.Tracer` and its ``num_threads`` argument.
 
     Parameters
     ----------
@@ -440,10 +279,6 @@ def map_pt_forward(br: PathType,
         build the mapping grid.
     radius : float, optional
         Radius to map forward from. Default 1.0.
-    timeout : float, optional
-        Ignored and deprecated since 2.0.0. The documented default was ``3600.0``.
-    context : ContextType | None, optional
-        Ignored and deprecated since 2.0.0. The documented default was ``'fork'``.
     nproc : int, optional
         The number of OpenMP threads used to trace the grid. This should be equal to or less than
         the number of threads that can be used on the machine.
@@ -456,16 +291,11 @@ def map_pt_forward(br: PathType,
     mapping : :class:`~mapflpy.globals.Mapping`
         A namedtuple containing the mapping results (:class:`mapflpy.globals.Mapping`).
 
-    Warns
-    -----
-    DeprecationWarning
-        If ``timeout`` or ``context`` is passed; both are ignored.
-
     See Also
     --------
-    :func:`map_field_lines_in_parallel`
+    :func:`run_forward_tracing`
+    :func:`run_backward_tracing`
     """
-    _warn_ignored_options(timeout=timeout, context=context)
     return _map_pt('f', (br, bt, bp), (p1d, t1d, radius), {**mapfl_params, 'num_threads': nproc})
 
 
@@ -475,8 +305,6 @@ def map_pt_backward(br: PathType,
                     p1d: ArrayLike,
                     t1d: ArrayLike,
                     radius: float = 30.0,
-                    timeout: float = _UNSET,
-                    context: Optional[ContextType] = _UNSET,
                     nproc: int = 4,
                     **mapfl_params) -> Mapping:
     """Map field lines backwards on a phi, theta grid at constant radius.
@@ -492,7 +320,7 @@ def map_pt_backward(br: PathType,
     Notes
     -----
     This is a very specific helper function for a common task. Generic mappings
-    can be built by wrapping :func:`map_field_lines_in_parallel`.
+    can be built with :class:`~mapflpy.tracer.Tracer` and its ``num_threads`` argument.
 
     Parameters
     ----------
@@ -510,10 +338,6 @@ def map_pt_backward(br: PathType,
         build the mapping grid.
     radius : float, optional
         Radius to map backwards from. Default 30.0.
-    timeout : float, optional
-        Ignored and deprecated since 2.0.0. The documented default was ``3600.0``.
-    context : ContextType | None, optional
-        Ignored and deprecated since 2.0.0. The documented default was ``'fork'``.
     nproc : int, optional
         The number of OpenMP threads used to trace the grid. This should be equal to or less than
         the number of threads that can be used on the machine.
@@ -526,16 +350,11 @@ def map_pt_backward(br: PathType,
     mapping : :class:`~mapflpy.globals.Mapping`
         A namedtuple containing the mapping results (:class:`mapflpy.globals.Mapping`).
 
-    Warns
-    -----
-    DeprecationWarning
-        If ``timeout`` or ``context`` is passed; both are ignored.
-
     See Also
     --------
-    :func:`map_field_lines_in_parallel`
+    :func:`run_forward_tracing`
+    :func:`run_backward_tracing`
     """
-    _warn_ignored_options(timeout=timeout, context=context)
     return _map_pt('b', (br, bt, bp), (p1d, t1d, radius), {**mapfl_params, 'num_threads': nproc})
 
 
@@ -776,7 +595,7 @@ def inter_domain_tracing(br_cor: PathType,
         Relative tolerance for `np.isclose` for checking a trace has hit the interface boundary. Default is 1e-5.
     **mapfl_params
         Additional keyword arguments to be passed to both tracer initializations (*e.g.*,
-        ``num_threads``). ``timeout`` and ``context`` are accepted but ignored.
+        ``num_threads``).
 
     Returns
     -------
@@ -796,11 +615,6 @@ def inter_domain_tracing(br_cor: PathType,
         r_interface boundary after initially hitting it (i.e., whether the trace had to be
         iteratively traced back and forth between domains more than once).
 
-    Warns
-    -----
-    DeprecationWarning
-        If ``timeout`` or ``context`` is passed in ``**mapfl_params``; both are ignored.
-
     Notes
     -----
     The function uses two separate :class:`~mapflpy.tracer.Tracer` objects – one for the coronal
@@ -817,7 +631,6 @@ def inter_domain_tracing(br_cor: PathType,
     --------
     :func:`_inter_domain_tracing`
     """
-    _warn_ignored_options(**_extract_ignored_options(mapfl_params))
     cor_params = mapfl_params.copy()
     hel_params = mapfl_params.copy()
     with ExitStack() as cstack:

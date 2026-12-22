@@ -150,7 +150,6 @@ numpydoc_xref_aliases = {
     "MagneticFieldArrayType": "mapflpy.globals.MagneticFieldArrayType",
     "DirectionType": "mapflpy.globals.DirectionType",
     "MagneticFieldLabelType": "mapflpy.globals.MagneticFieldLabelType",
-    "ContextType": "mapflpy.globals.ContextType",
     "Traces": "mapflpy.globals.Traces",
     "Polarity": "mapflpy.globals.Polarity",
     "ndarray": "numpy.ndarray",

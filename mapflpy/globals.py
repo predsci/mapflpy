@@ -114,9 +114,6 @@ DirectionType: TypeAlias = Literal["f", "b"]
 MagneticFieldLabelType: TypeAlias = Literal["br", "bt", "bp"]
 """Type alias for magnetic field component labels."""
 
-ContextType: TypeAlias = Literal["fork", "spawn", "forkserver"]
-"""Type alias for multiprocessing context types."""
-
 PathType: TypeAlias = str | Path | PathLike[str]
 """Type alias for file path representations."""
 

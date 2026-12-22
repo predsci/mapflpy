@@ -242,9 +242,9 @@ to these scripts are passed to the instantiation of the :class:`~mapflpy.tracer.
 *i.e.* arguments used to set the mapfl parameters (or ``num_threads``).
 
 .. note::
-   The ``timeout`` and ``context`` options were used by the multiprocessing tracer, which was
-   removed. They are still accepted by the scripts, but they are ignored and emit a
-   :py:class:`DeprecationWarning`.
+   The ``timeout`` and ``context`` options were used by the multiprocessing tracer and were
+   removed in 2.0.0. They are no longer named parameters; if passed by keyword, they reach
+   :class:`~mapflpy.tracer.Tracer` as unrecognized parameters and are ignored.
 
 .. code-block:: python
    :linenos:

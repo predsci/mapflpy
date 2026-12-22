@@ -4,9 +4,7 @@ Mapping and Integrating Along Field Lines
 
 This example demonstrates how to use the :func:`~mapflpy.scripts.map_pt_forward` and
 :func:`~mapflpy.scripts.map_pt_backward` functions to efficiently map large numbers
-of field lines on a grid from one spherical surface to another. These are based off
-a very general method for mapping field lines in parallel:
-:func:`~mapflpy.scripts.map_field_lines_in_parallel`.
+of field lines on a grid from one spherical surface to another.
 
 This example also illustrates a related task: integrating scalar quantities along field lines.
 This can be used to compute scalar averages or other quantities. Weighting by the flux-tube
