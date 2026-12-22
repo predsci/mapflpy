@@ -110,7 +110,6 @@ exclude_dunder = True
 sort_members = True
 exclusions = ['\\._abc_impl',
               'mapflpy.fortran',
-              '_load_array_to_shared_memory',
               'scripts._inter_domain_tracing_from*',
               '_version',
               ]

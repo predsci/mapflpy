@@ -27,8 +27,8 @@ Key interfaces:
    - and, lastly, the tracing object(s) is closed and the resultant traces are returned.
 
 .. deprecated:: 2.0.0
-   The ``timeout`` and ``context`` options (formerly passed on to
-   :class:`~mapflpy.tracer.TracerMP`) are ignored. They remain in the signatures, and a
+   The ``timeout`` and ``context`` options (formerly used by the multiprocessing tracer,
+   which was removed) are ignored. They remain in the signatures, and a
    :py:class:`DeprecationWarning` is emitted when they are passed.
 
 Examples
@@ -851,7 +851,7 @@ def _inter_domain_tracing(cor_tracer: Tracer,
     interdomain tracing can be accessed with user-provided tracer objects (e.g., if users want
     to manage their own tracer contexts or use different tracer configurations for the two domains).
     This method receives two initialized tracer objects (one for each domain), which it alternates
-    between. A :class:`~mapflpy.tracer.TracerMP` is also accepted.
+    between.
 
     Parameters
     ----------

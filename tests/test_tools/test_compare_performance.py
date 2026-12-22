@@ -80,6 +80,20 @@ def test_identical_and_differing_results_are_reported() -> None:
     assert "TracerMP end positions identical" in line
 
 
+def test_identity_skips_array_missing_in_a_ref() -> None:
+    """A ref without ``mp_end_pos`` causes no error and is not reported as differing."""
+    base = np.array([1.0, 2.0])
+    with_mp = {"fwd_end_pos": base.copy(), "mp_end_pos": base.copy()}
+    without_mp = {"fwd_end_pos": base.copy()}
+    line = compare.describe_identity(["a", "b", "c"], [with_mp, without_mp, with_mp])
+    assert "trace_fwd end positions identical" in line
+    assert "TracerMP end positions identical" in line
+    assert "differ" not in line
+    line = compare.describe_identity(["a", "b"], [with_mp, without_mp])
+    assert "TracerMP" not in line
+    assert "trace_fwd end positions identical" in line
+
+
 def test_unknown_ref_fails_before_any_build(monkeypatch: pytest.MonkeyPatch) -> None:
     """An unresolvable ref gives a non-zero exit and no build is started."""
     started = []

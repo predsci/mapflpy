@@ -379,9 +379,9 @@ def _jobs_cold(
     tracer_cls: Any,  # noqa: ANN401
     mp_cls: Any,  # noqa: ANN401
     cor: tuple[str, str, str],
-) -> np.ndarray:
+) -> np.ndarray | None:
     """
-    Time the cold-start and warm ``TracerMP`` jobs.
+    Time the ``Tracer`` cold-start job and, when the ref has ``TracerMP``, the ``TracerMP`` jobs.
 
     Parameters
     ----------
@@ -390,14 +390,14 @@ def _jobs_cold(
     tracer_cls : Any
         The ``Tracer`` class of the mapflpy under test.
     mp_cls : Any
-        The ``TracerMP`` class of the mapflpy under test.
+        The ``TracerMP`` class of the mapflpy under test, or ``None`` if it has none.
     cor : tuple[str, str, str]
         The coronal ``br``, ``bt`` and ``bp`` file paths.
 
     Returns
     -------
-    out : np.ndarray
-        The ``TracerMP`` ``trace_fwd`` end positions.
+    out : np.ndarray | None
+        The ``TracerMP`` ``trace_fwd`` end positions, or ``None`` if there is no ``TracerMP``.
     """
     lps_1024 = lattice(1024, 1.01)
 
@@ -407,11 +407,14 @@ def _jobs_cold(
         _dispose(t)
         gc.collect()
 
+    record("Tracer cold start + trace_fwd 1024", cold_tracer)
+    if mp_cls is None:
+        return None
+
     def cold_mp() -> None:
         with mp_cls(*cor) as t:
             t.trace_fwd(lps_1024)
 
-    record("Tracer cold start + trace_fwd 1024", cold_tracer)
     record("TracerMP cold start + trace_fwd 1024", cold_mp)
     with mp_cls(*cor) as mp:
         end_pos = np.asarray(mp.trace_fwd(lps_1024).end_pos)
@@ -477,15 +480,17 @@ def run_jobs(out_dir: Path, repeats: int, *, inter_domain: bool) -> None:
     -----
     A job is skipped when the importable version lacks the API it needs. ``timings.json`` holds
     ``version``, ``file`` and ``seconds`` (job name to seconds); ``arrays.npz`` holds the
-    ``trace_fwd`` and ``TracerMP`` end positions.
+    ``trace_fwd`` end positions and, for a version that has ``TracerMP``, its end positions.
     """
     warnings.simplefilter("ignore")
     from psi_data import fetch_mas_data  # noqa: PLC0415
 
     import mapflpy  # noqa: PLC0415
     from mapflpy import scripts  # noqa: PLC0415
-    from mapflpy.tracer import Tracer  # noqa: PLC0415
-    from mapflpy.tracer import TracerMP  # noqa: PLC0415
+    from mapflpy import tracer as tracer_module  # noqa: PLC0415
+
+    Tracer = tracer_module.Tracer  # noqa: N806
+    TracerMP = getattr(tracer_module, "TracerMP", None)  # noqa: N806
 
     files = fetch_mas_data(domains="cor,hel" if inter_domain else "cor", variables="br,bt,bp")
     cor = (str(files.cor_br), str(files.cor_bt), str(files.cor_bp))
@@ -498,7 +503,9 @@ def run_jobs(out_dir: Path, repeats: int, *, inter_domain: bool) -> None:
 
     arrays = {"fwd_end_pos": _jobs_warm_tracer(record, Tracer, cor)}
     gc.collect()
-    arrays["mp_end_pos"] = _jobs_cold(record, Tracer, TracerMP, cor)
+    mp_end_pos = _jobs_cold(record, Tracer, TracerMP, cor)
+    if mp_end_pos is not None:
+        arrays["mp_end_pos"] = mp_end_pos
     _jobs_scripts(record, scripts, cor, hel)
 
     version = getattr(mapflpy, "__version__", None)
@@ -620,19 +627,19 @@ def describe_identity(refs: Sequence[str], arrays: Sequence[Mapping[str, np.ndar
         Ref names; the first is the baseline.
     arrays : Sequence[Mapping[str, np.ndarray]]
         The checked arrays per ref, in the order of ``refs``. A ref without an array is ignored
-        for that array.
+        for that array, and an array present in fewer than two refs is not compared.
 
     Returns
     -------
     out : str
         One line: for ``trace_fwd`` and ``TracerMP`` either ``identical`` or ``differ`` followed
-        by the refs that differ from the baseline. Comparison is NaN-aware.
+        by the refs that differ from the baseline. Comparison is NaN-aware. An array that fewer
+        than two refs have is left out.
     """
     parts = []
     for key, label in CHECKED_ARRAYS.items():
         present = [(r, a[key]) for r, a in zip(refs, arrays) if key in a]
-        if not present:
-            parts.append(f"{label} end positions n/a")
+        if len(present) < 2:
             continue
         base = present[0][1]
         differing = [
@@ -644,7 +651,7 @@ def describe_identity(refs: Sequence[str], arrays: Sequence[Mapping[str, np.ndar
             parts.append(f"{label} end positions differ in {', '.join(differing)}")
         else:
             parts.append(f"{label} end positions identical")
-    return "Results: " + "; ".join(parts)
+    return "Results: " + ("; ".join(parts) if parts else "n/a")
 
 
 def main(argv: Sequence[str] | None = None) -> int:

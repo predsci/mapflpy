@@ -5,9 +5,7 @@ Overview
 
 ``mapflpy`` centers around the :class:`~mapflpy.tracer.Tracer` class (which inherits from the base
 :class:`~mapflpy.tracer._Tracer` class interface). Any number of :class:`~mapflpy.tracer.Tracer` objects can
-exist in one process, and each traces many field lines at once on several cores. The
-:class:`~mapflpy.tracer.TracerMP` class (multi-processed tracing using python's :py:mod:`multiprocessing`
-module) is deprecated and kept only for backward compatibility.
+exist in one process, and each traces many field lines at once on several cores.
 
 The ``mapflpy_fortran`` shared-object is built from ``mapfl`` Fortran source code using
 :mod:`numpy.f2py` and `Meson <https://mesonbuild.com/>`_. The Fortran routines are not
@@ -22,19 +20,14 @@ more flexible approach to tracing fieldlines. The wrapper gives every
 :class:`~mapflpy.tracer.Tracer` its own Fortran state (the field, the step parameters, and the
 scalar field), so the global variables of ``mapfl`` no longer limit how many tracers a process can hold.
 
-Tracer vs. TracerMP
--------------------
+Multiple Tracers
+----------------
 
 Every :class:`~mapflpy.tracer.Tracer` owns an independent Fortran tracer, so several instances (with
 different fields and parameters) can coexist in one process, and can be used from several Python
 threads. Use ``with Tracer(...) as tracer:`` (or call :meth:`~mapflpy.tracer.Tracer.close`) to release the
 Fortran memory as soon as a tracer is no longer needed. :attr:`~mapflpy.tracer.Tracer.closed` tells
 whether a tracer has been closed; using a closed tracer raises a :py:class:`RuntimeError`.
-
-The :class:`~mapflpy.tracer.TracerMP` class was written when only one Fortran tracer could exist per
-process: each instance spawned a subprocess with its own copy of the Fortran module and talked to it
-over a pipe. That is no longer necessary, and :class:`~mapflpy.tracer.TracerMP` is deprecated; it emits a
-:py:class:`DeprecationWarning` when created. Use :class:`~mapflpy.tracer.Tracer` instead.
 
 Multiple Tracers and Threads
 ----------------------------
@@ -77,7 +70,7 @@ Tracer as Dictionary
 --------------------
 
 The base :class:`~mapflpy.tracer._Tracer` class implements the :class:`~collections.abc.MutableMapping` interface,
-allowing for **Tracer** and **TracerMP** instances to behave like dictionaries. Under the hood,
+allowing for **Tracer** instances to behave like dictionaries. Under the hood,
 the "mapfl.in" parameters are stored in a :class:`~collections.ChainMap` which contains a set of default
 parameters, as well as any user-specified changes (or additions) to the parameters.
 
@@ -95,15 +88,10 @@ parameters, as well as any user-specified changes (or additions) to the paramete
 
     tracer.clear()                                # reset parameters to defaults
 
-The one exception to this is the magnetic field data itself. Because this data is
-handled differently in the :class:`~mapflpy.tracer.Tracer` and :class:`~mapflpy.tracer.TracerMP`
-classes, the magnetic field data should be set using the :attr:`~mapflpy.tracer._Tracer.br`,
-:attr:`~mapflpy.tracer._Tracer.bt`, and :attr:`~mapflpy.tracer._Tracer.bp` properties (or,
-alternatively, the :meth:`~mapflpy.tracer._Tracer.load_fields` method).
-
-.. warning::
-    When using the (deprecated) :class:`~mapflpy.tracer.TracerMP` class, the magnetic field data
-    **MUST** be set using filepaths. Numpy arrays are **NOT** supported, *e.g.*
+The one exception to this is the magnetic field data itself, which should be set using the
+:attr:`~mapflpy.tracer._Tracer.br`, :attr:`~mapflpy.tracer._Tracer.bt`, and
+:attr:`~mapflpy.tracer._Tracer.bp` properties (or, alternatively, the
+:meth:`~mapflpy.tracer._Tracer.load_fields` method).
 
 .. code-block:: python
    :linenos:
@@ -122,18 +110,6 @@ alternatively, the :meth:`~mapflpy.tracer._Tracer.load_fields` method).
    tracer.br = br, *br_scales
    tracer.bt = bt, *bt_scales
    tracer.bp = bp  # can be a filepath
-
-or
-
-.. code-block:: python
-   :linenos:
-
-   from mapflpy.tracer import TracerMP
-
-   tracer_mp = TracerMP()
-   tracer_mp.br = "br_file.h5"
-   tracer_mp.bt = "bt_file.h5"
-   tracer_mp.bp = "bp_file.h5"
 
 Tracing Fieldines
 -----------------
@@ -266,8 +242,9 @@ to these scripts are passed to the instantiation of the :class:`~mapflpy.tracer.
 *i.e.* arguments used to set the mapfl parameters (or ``num_threads``).
 
 .. note::
-   The ``timeout`` and ``context`` options were used by :class:`~mapflpy.tracer.TracerMP`. They are
-   still accepted by the scripts, but they are ignored and emit a :py:class:`DeprecationWarning`.
+   The ``timeout`` and ``context`` options were used by the multiprocessing tracer, which was
+   removed. They are still accepted by the scripts, but they are ignored and emit a
+   :py:class:`DeprecationWarning`.
 
 .. code-block:: python
    :linenos:

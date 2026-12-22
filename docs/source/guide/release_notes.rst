@@ -39,14 +39,16 @@ Changed
 Deprecated
 ~~~~~~~~~~
 
-- :class:`~mapflpy.tracer.TracerMP` emits a :py:class:`DeprecationWarning`. Use
-  :class:`~mapflpy.tracer.Tracer`.
 - The ``timeout`` and ``context`` arguments of the tracing scripts are ignored and emit a
   :py:class:`DeprecationWarning` when passed.
 
 Removed
 ~~~~~~~
 
+- The ``TracerMP`` class (and its gallery section). It started one subprocess per instance and is no
+  longer needed. Use :class:`~mapflpy.tracer.Tracer`, which traces with
+  ``Tracer(..., num_threads=...)``.
+- ``MAGNETIC_FIELD_PATHS`` from :mod:`mapflpy.globals`, which only ``TracerMP`` used.
 - The limit of one :class:`~mapflpy.tracer.Tracer` per process. Code that relied on a second
   instance raising an error no longer gets that error.
 - The ``flush_state`` decorator in :mod:`mapflpy.tracer`, and the ``run``, ``init``, ``trace`` and

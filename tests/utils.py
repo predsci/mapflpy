@@ -223,13 +223,13 @@ def cvtosv(vx, vy, vz, t, p):
 def check_shared_object(verbose=False):
     """Check that the mapflpy_fortran shared object can found on this installation.
 
-    It seems that if the mapflpy_forran object can't be found, the subprocess pipes don't
-    always indicate exactly what happened.
+    If the mapflpy_fortran object can't be found, the import error doesn't always indicate
+    exactly what happened.
 
     This function will look for it and if it can't find it will raise an exception.
 
     This *shouldn't* actually import the shared object in case we are worried about
-    thread safety (usually it gets imported by the tracing subprocess pipes, see `run.py`)
+    thread safety (usually it gets imported when the first tracer is created)
     """
     # first check if find_spec can run at all without crashing.
     try:

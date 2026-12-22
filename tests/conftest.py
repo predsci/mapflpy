@@ -1,7 +1,6 @@
 # tests/conftest.py
 import gc
 import shutil
-import multiprocessing as mp
 from pathlib import Path
 from types import MappingProxyType
 
@@ -13,16 +12,6 @@ from psi_io import wrhdf_3d
 from tests.utils import (_MESH_RESOLUTION, _TRACING_DIRECTION, _OLD_MAS, _BASE_MESH_PARAMS,
                          _BASE_LPS_PARAMS, _MESH_RESO_MAPPING, _TRACING_DIR_MAPPING,
                          _OLD_MAS_MAPPING, _DOMAIN_RANGES)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _mp_start_method():
-    try:
-        mp.set_start_method("spawn")
-    except RuntimeError:
-        # already set by another test session
-        pass
-    yield
 
 
 @pytest.fixture(scope="session")
@@ -218,14 +207,9 @@ def Tracer(tracer_cls):
 
 
 @pytest.fixture
-def TracerMP(tracer_cls):
-    return tracer_cls.TracerMP
-
-
-@pytest.fixture
 def defaults():
-    from mapflpy.globals import DEFAULT_PARAMS, DEFAULT_FIELDS, MAGNETIC_FIELD_PATHS
-    return DEFAULT_PARAMS, DEFAULT_FIELDS, MAGNETIC_FIELD_PATHS
+    from mapflpy.globals import DEFAULT_PARAMS, DEFAULT_FIELDS
+    return DEFAULT_PARAMS, DEFAULT_FIELDS
 
 
 @pytest.fixture
@@ -237,16 +221,3 @@ def tracer_instance(Tracer):
     finally:
         del t
         gc.collect()
-
-
-@pytest.fixture
-def tracermp_instance(TracerMP):
-    # Use context manager to ensure subprocess is closed
-    with TracerMP() as t:
-        yield t
-
-
-@pytest.fixture
-def tracermp_pair(TracerMP):
-    with TracerMP() as t1, TracerMP() as t2:
-        yield t1, t2

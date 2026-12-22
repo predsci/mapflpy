@@ -18,7 +18,6 @@ import numpy.typing as npt
 __all__ = [
     'Traces',
     'Polarity',
-    'MAGNETIC_FIELD_PATHS',
     'DEFAULT_FIELDS',
     'DEFAULT_PARAMS',
 ]
@@ -181,19 +180,6 @@ class Polarity(IntEnum):
     ERROR = 0
     R1_R1 = 1
     R0_R1_POS = 2
-
-
-# ------------------------------------------------------------------------------
-# Base dictionary for maintaining magnetic field filepaths.
-# Used to pass field data within the TracerMP class.
-# ------------------------------------------------------------------------------
-MAGNETIC_FIELD_PATHS = MappingProxyType({
-    'br': '',
-    'bt': '',
-    'bp': '',
-})
-"""Base dictionary for magnetic field file paths *viz.* used in
-:class:`~mapflpy.tracer.TracerMP`."""
 
 
 # ------------------------------------------------------------------------------

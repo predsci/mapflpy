@@ -4,17 +4,11 @@ Fieldline Tracing Interface for mapflpy
 This module provides a Python interface for fieldline tracing using ``mapflpy_fortran``
 (a wrapper for the Fortran-based ``mapfl`` tracing engine).
 
-It defines a unified tracing API through the abstract base class :class:`_Tracer`, with two
-concrete implementations:
-
-- :class:`Tracer`: Traces in the current Python process. Every instance owns an independent
-  Fortran tracer (a handle into a pool of 1024), so any number of :class:`Tracer` objects can
-  coexist, be used from different Python threads, and trace with several OpenMP threads each.
-  Instances are released by :meth:`Tracer.close`, by leaving a ``with`` block, or when they are
-  garbage collected.
-- :class:`TracerMP`: Deprecated. Runs a :class:`Tracer` in a background subprocess via
-  :py:mod:`multiprocessing`. It predates the multi-instance support of :class:`Tracer` and is
-  kept only for backward compatibility.
+It defines the tracing API through :class:`Tracer`, which traces in the current Python process.
+Every instance owns an independent Fortran tracer (a handle into a pool of 1024), so any number
+of :class:`Tracer` objects can coexist, be used from different Python threads, and trace with
+several OpenMP threads each. Instances are released by :meth:`Tracer.close`, by leaving a
+``with`` block, or when they are garbage collected.
 
 Concurrency is controlled by one module-level readers-writer lock. Tracing with a tracer that
 has no scalar integration runs in shared mode, so several such traces proceed at once. Creating,
@@ -34,7 +28,6 @@ from __future__ import annotations
 
 import os
 import threading
-import warnings
 import weakref
 from abc import ABC, abstractmethod
 from collections import ChainMap
@@ -42,13 +35,11 @@ from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
 from functools import wraps
 from importlib import import_module
-from multiprocessing import get_context
-from multiprocessing.shared_memory import SharedMemory
 from os import PathLike
 from pathlib import Path
 from types import MappingProxyType, ModuleType, TracebackType
 from typing import Any
-from typing import Optional, Tuple
+from typing import Optional
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -60,16 +51,14 @@ from mapflpy.globals import (
     MAGNETIC_FIELD_LABEL,
     DIRECTION,
     DEFAULT_BUFFER_SIZE,
-    MAGNETIC_FIELD_PATHS,
-    PathType,
     MagneticFieldArrayType,
     DirectionType,
     MagneticFieldLabelType,
     ArrayType,
-    Traces, ContextType)
+    Traces)
 from mapflpy.utils import fetch_default_launch_points, combine_fwd_bwd_traces
 
-__all__ = ["Tracer", "TracerMP",]
+__all__ = ["Tracer"]
 
 _MAX_NUM_THREADS = 512
 """Largest accepted ``num_threads`` (larger values abort inside the OpenMP runtime)."""
@@ -317,167 +306,6 @@ def state_modifier(method):
     return wrapper
 
 
-def check_process_state(method):
-    """
-    Decorator for TracerMP methods that communicate with the subprocess.
-
-    This decorator ensures the subprocess is alive before invoking the method,
-    then waits (with timeout) for a response from the subprocess over the
-    :py:func:`~multiprocessing.Pipe`.
-
-    It performs the following actions:
-
-    1. Checks if the subprocess (``self._process``) is still alive.
-
-       - If not, it calls ``self.disconnect()`` and raises a :py:class:`RuntimeError`.
-
-    2. Calls the decorated method (which is expected to send a message via ``self._parent.send(...)``).
-
-    3. Waits up to ``self._timeout`` seconds for a response from the subprocess via ``self._parent.recv()``.
-
-       - If no message is received in time, it raises a :py:class:`RuntimeError`.
-
-       - If a message is received, it returns the result to the caller.
-
-    .. attention::
-        This is intended for internal use within the :class:`TracerMP` class only.
-
-    Parameters
-    ----------
-    method : Callable
-        The method being decorated. Must send a command to the subprocess via ``self._parent.send(...)``.
-
-    Returns
-    -------
-    Callable
-        A wrapped method that performs the process state check and handles the response.
-
-    Raises
-    ------
-    RuntimeError
-        If the subprocess is not alive or if no response is received within the timeout.
-
-    Notes
-    -----
-    The timeout enforcement is primarily implemented due to the fact that certain errors
-    that arise in mapflpy_fortran are not passed back to the caller; instead the error is
-    written to ``stdout`` and then hangs indefinitely. This decorator ensures that
-    such situations are handled gracefully by raising a timeout exception.
-    """
-
-    @wraps(method)
-    def wrapper(self, *args, **kwargs):
-        # Ensure the subprocess is still running
-        if not self._process.is_alive():
-            self.disconnect()
-            raise RuntimeError("The multiprocessing process is not alive. ")
-        # Invoke the original method (which sends a command to the child process)
-        method(self, *args, **kwargs)
-
-        # Wait for response within the timeout provided
-        if self._parent.poll(self._timeout):
-            result = self._parent.recv()
-            if isinstance(result, Exception):
-                raise result
-            return result
-        else:
-            raise RuntimeError("Timeout while waiting for mapflpy_fortran response.")
-
-    return wrapper
-
-
-# This function is left as a reference or passing large arrays over piped connections
-# using multiprocessing and shared memory. However, the current implementation of TracerMP
-# handles magnetic field data as file paths, which is more efficient and avoids any
-# potential memory issues with large arrays.
-def _load_array_to_shared_memory(array: np.ndarray,
-                                 name: str = None) -> Tuple[SharedMemory, np.ndarray]:
-    if not array.flags['C_CONTIGUOUS']:
-        raise ValueError("Array must be Fortran-contiguous to avoid copy. Use np.asfortranarray first.")
-
-    shm = SharedMemory(create=True, size=array.nbytes, name=name)
-    shm_array = np.ndarray(array.shape, dtype=array.dtype, buffer=shm.buf)
-    shm_array[...] = array[...]
-
-    return shm, shm_array
-
-
-def _mapflpy_trace_listener(pipe):
-    """
-    Subprocess listener that serves a :class:`Tracer` over a pipe.
-
-    This function is intended to be used in a separate Python process (typically spawned via
-    `multiprocessing.Process`). It holds one :class:`Tracer` and forwards the commands it
-    receives over a :py:func:`~multiprocessing.Pipe` to it, sending the results back.
-
-    The listener responds to messages received via ``pipe.recv()``. Each message must be a tuple
-    of the form:
-        ``(method_name: str, *args)``
-
-    **Supported Methods**
-
-    - ``"mapfl_id",``:
-        Returns :attr:`Tracer.mapfl_id` of the subprocess tracer.
-    - ``"run", iparams: dict, ifields: dict``:
-        Updates the tracer parameters with ``iparams``, loads the magnetic field files of
-        ``ifields`` that changed, and calls :meth:`Tracer.run`.
-    - ``"trace", launch_points: ndarray, buffer_size: int``:
-        Calls :meth:`Tracer.trace` and returns the :class:`~mapflpy.globals.Traces`.
-    - ``"break",``:
-        Terminates the subprocess listener loop.
-
-    Parameters
-    ----------
-    pipe : ~multiprocessing.connection.Connection
-        A bidirectional pipe endpoint connected to the parent process. Used for receiving commands
-        and sending back results.
-
-    Notes
-    -----
-    - Magnetic field data (Br, Bt, Bp) is loaded lazily and updated only when file paths change.
-    - An exception raised while handling one command is sent back to the parent via the pipe
-      and the listener keeps serving later commands; only the ``"break"`` command or a failure
-      of the pipe itself ends the loop.
-
-    Raises
-    ------
-    Exception
-        Any exception raised in the subprocess will be sent through the pipe and re-raised locally.
-    """
-    try:
-        tracer = Tracer()
-        magnetic_fields = dict(MAGNETIC_FIELD_PATHS)
-
-        def run(iparams: dict[str, Any], ifields: dict[MagneticFieldLabelType, str]) -> None:
-            tracer.update(iparams)
-            for k, v in ifields.items():
-                if magnetic_fields[k] != v:
-                    magnetic_fields[k] = v
-                    tracer._set_field(k, v or None)
-            tracer.run()
-
-        while True:
-            method, *args = pipe.recv()
-            try:
-                match method.lower():
-                    case "mapfl_id":
-                        pipe.send(tracer.mapfl_id)
-                    case "run":
-                        run(*args)
-                        pipe.send(None)
-                    case "trace":
-                        pipe.send(tracer.trace(*args))
-                    case "break":
-                        break
-            except Exception as e:  # noqa: BLE001
-                pipe.send(e)
-        pipe.close()
-    except Exception as e:
-        pipe.send(e)
-        pipe.close()
-        # raise e
-
-
 class _Tracer(MutableMapping, ABC):
     """
     Abstract base class for fieldline tracing with :mod:`mapflpy_fortran`.
@@ -488,11 +316,8 @@ class _Tracer(MutableMapping, ABC):
     provides common methods for managing the tracing lifecycle.
 
     .. warning::
-       This interface is designed as a base class for concrete implementations such as
-       :class:`~mapflpy.tracer.Tracer` (in-process) and
-       :class:`~mapflpy.tracer.TracerMP` (deprecated, subprocess).
-       Subclasses implement the tracing logic and interaction with
-       :mod:`mapflpy_fortran`.
+       This interface is designed as a base class for :class:`~mapflpy.tracer.Tracer`,
+       which implements the tracing logic and interaction with :mod:`mapflpy_fortran`.
 
        **Subclasses must implement the following methods**
 
@@ -608,10 +433,7 @@ class _Tracer(MutableMapping, ABC):
 
     @property
     def br(self) -> MagneticFieldArrayType:
-        """Return the radial component of the magnetic field and its scales.
-
-        .. note::
-            :class:`TracerMP` subclass returns only the provided field file path."""
+        """Return the radial component of the magnetic field and its scales."""
         return self._get_field('br')
 
     @br.setter
@@ -621,10 +443,7 @@ class _Tracer(MutableMapping, ABC):
 
     @property
     def bt(self) -> MagneticFieldArrayType:
-        """Return the theta component of the magnetic field and its scales.
-
-        .. note::
-            :class:`TracerMP` subclass returns only the provided field file path."""
+        """Return the theta component of the magnetic field and its scales."""
         return self._get_field('bt')
 
     @bt.setter
@@ -634,10 +453,7 @@ class _Tracer(MutableMapping, ABC):
 
     @property
     def bp(self) -> MagneticFieldArrayType:
-        """Return the phi component of the magnetic field and its scales.
-
-        .. note::
-            :class:`TracerMP` subclass returns only the provided field file path."""
+        """Return the phi component of the magnetic field and its scales."""
         return self._get_field('bp')
 
     @bp.setter
@@ -680,8 +496,7 @@ class _Tracer(MutableMapping, ABC):
 
         .. note::
             This method is equivalent to calling `Tracer.br = br, Tracer.bt = bt, and Tracer.bp = bp`.
-            The same constraints apply to the input values as for the individual setters, *e.g.* for
-            multiprocessing support in :class:`TracerMP`, the values must be paths to HDF files.
+            The same constraints apply to the input values as for the individual setters.
 
         Parameters
         ----------
@@ -762,8 +577,7 @@ class _Tracer(MutableMapping, ABC):
         Returns
         -------
         field : MagneticFieldLabelType
-            A tuple of (bx, bx_r, bx_t, bx_p) for the specified magnetic field component,
-            or a path to an HDF file if using TracerMP.
+            A tuple of (bx, bx_r, bx_t, bx_p) for the specified magnetic field component.
         """
         if key not in MAGNETIC_FIELD_LABEL:
             raise ValueError(f"Key '{key}' is not a valid magnetic field component. "
@@ -1565,252 +1379,3 @@ class Tracer(_Tracer):
         s1, integral, traced, traces, ierr = result
         _check_ierr('trace_batch', ierr)
         return Traces(traces, lps, s1, traced.astype(bool), integral)
-
-
-class TracerMP(_Tracer):
-    """
-    Fieldline tracing wrapper class for ``mapflpy`` with multiprocessing support.
-
-    .. deprecated:: 2.0.0
-        Use :class:`Tracer`. Any number of :class:`Tracer` objects can coexist in one process,
-        be used from several threads, and trace in parallel with OpenMP, so a subprocess is
-        no longer needed. ``TracerMP`` emits a :py:class:`DeprecationWarning` when created.
-
-    This class launches a separate subprocess that holds a :class:`Tracer`. It communicates with
-    the subprocess via a :py:func:`~multiprocessing.Pipe` interface.
-
-    Notes
-    -----
-    - This class is context-manager compatible (``with TracerMP(...) as tracer:``).
-    - You **must** call :meth:`connect` before tracing (:meth:`__enter__`).
-    - Remember to call :meth:`disconnect` when done (:meth:`__exit__`).
-    - **Manually adding fields loaded into memory is not supported**; use the
-      :attr:`br`, :attr:`bt`, and :attr:`bp` properties or :meth:`load_fields` to set magnetic
-      fields. Passing large arrays directly to the subprocess is not efficient and may lead to
-      memory issues. Instead, provide paths to HDF files containing the fields.
-
-    Parameters
-    ----------
-    br : PathType, optional
-        Path to the Br magnetic field file.
-    bt : PathType, optional
-        Path to the Bt magnetic field file.
-    bp : PathType, optional
-        Path to the Bp magnetic field file.
-    timeout : float, optional
-        Timeout in seconds for interprocess communication. Default is 30 seconds.
-    context : ContextType, optional
-        The multiprocessing context to use when spawning the subprocess.
-        Default is 'spawn'.
-    **mapfl_params : dict
-        Additional tracing parameters passed to the subprocess.
-
-    Attributes
-    ----------
-    _mapfl_params : ChainMap
-        Mapping of parameters passed to :meth:`run()`.
-    _stale : bool
-        Indicates whether changes to :attr:`_mapfl_params` need to be propagated through :meth:`run`.
-    _process : ~multiprocessing.Process
-        The subprocess running the tracing engine.
-    _parent : ~multiprocessing.connection.Connection
-        Parent end of the communication pipe.
-    _child : ~multiprocessing.connection.Connection
-        Child end (passed to the subprocess).
-    _timeout : float
-        Timeout value used in pipe communication.
-    _magnetic_fields : dict
-        Dictionary of magnetic field file paths keyed by 'br', 'bt', and 'bp'.
-
-    Raises
-    ------
-    ValueError
-        If an invalid value is provided for the magnetic field components.
-    TypeError
-        If the provided values for magnetic fields are not of the expected type (tuple or str).
-    FileNotFoundError
-        If the provided file paths for magnetic fields do not exist.
-    ImportError
-        If the `mapflpy_fortran` module cannot be imported, indicating that the Fortran
-        shared library is not available or not built correctly.
-
-    Warns
-    -----
-    DeprecationWarning
-        Always, when an instance is created; use :class:`Tracer` instead.
-    """
-
-    def __init__(self,
-                 br: Optional[PathType] = None,
-                 bt: Optional[PathType] = None,
-                 bp: Optional[PathType] = None,
-                 timeout: Optional[float] = 30,
-                 context: Optional[ContextType] = 'spawn',
-                 **mapfl_params):
-        warnings.warn("TracerMP is deprecated; use Tracer, which supports multiple instances "
-                      "per process and OpenMP threading.", DeprecationWarning, stacklevel=2)
-        # Setup communication pipe and subprocess
-        ctx = get_context(context)
-        self._parent, self._child = ctx.Pipe()
-        self._process = ctx.Process(target=_mapflpy_trace_listener, args=(self._child,))
-        self._magnetic_fields = dict(MAGNETIC_FIELD_PATHS)
-        self._timeout = timeout
-
-        # Initialize parent _Tracer logic
-        super().__init__(br=br, bt=bt, bp=bp, **mapfl_params)
-
-        # Drop the fallback/default fields layer in the ChainMap for clarity
-        # These fields are handled strictly within the subprocess to avoid passing
-        # large arrays directly through the pipe.
-        self._mapfl_params = ChainMap(*self._mapfl_params.maps[:-1])
-
-    def __enter__(self):
-        """Enter the context and connect to the tracing subprocess."""
-        return self.connect()
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        """Exit the context and terminate the tracing subprocess."""
-        return self.disconnect()
-
-    def connect(self):
-        """
-        Start the tracing subprocess if not already running.
-
-        Returns
-        -------
-        self : TracerMP
-            The connected tracer instance.
-        """
-        if not self._process.is_alive():
-            self._process.start()
-        return self
-
-    def disconnect(self):
-        """
-        Gracefully shut down the tracing subprocess.
-
-        Attempts to send a shutdown message, wait briefly for the process to exit,
-        and then force termination if needed.
-        """
-        if self._process.is_alive():
-            try:
-                self._parent.send(("break", None))
-                self._process.join(timeout=5)
-                if self._process.is_alive():
-                    self._process.terminate()
-            except Exception as e:
-                print(f"Error while shutting down TracerMP process: {e}")
-        self._parent.close()
-        self._child.close()
-        self._process.close()
-
-    def _set_field(self,
-                   key: MagneticFieldLabelType,
-                   value: Optional[PathType]
-                   ) -> None:
-        """
-        Set the magnetic field file path for a given component ('br', 'bt', or 'bp').
-
-        Parameters
-        ----------
-        key : MagneticFieldLabelType
-            The magnetic field component label.
-        value : PathType, optional
-            Path to the HDF file, or None to clear the field.
-
-        Raises
-        ------
-        FileNotFoundError
-            If the given path does not exist.
-        ValueError
-            If the input key is not a valid magnetic field label.
-        """
-        if key not in MAGNETIC_FIELD_LABEL:
-            raise ValueError(f"Key '{key}' is not a valid magnetic field component. "
-                             f"Valid keys are: {MAGNETIC_FIELD_LABEL}")
-        match value:
-            case filepath if isinstance(filepath, (str, Path, PathLike)):
-                if not Path(filepath).exists():
-                    raise FileNotFoundError(f"File '{filepath}' does not exist.")
-                self._magnetic_fields[key] = str(filepath)
-            case None:
-                self._magnetic_fields[key] = ''
-            case _:
-                raise ValueError(f"Input must be a path to an HDF file or None.")
-
-    def _get_field(self,
-                   key: MagneticFieldLabelType
-                   ) -> str:
-        """
-        Retrieve the magnetic field file path for a given component.
-
-        Parameters
-        ----------
-        key : MagneticFieldLabelType
-            The magnetic field component label.
-
-        Returns
-        -------
-        str
-            The file path for the given magnetic field component.
-
-        Raises
-        ------
-        ValueError
-            If the key is not a valid magnetic field label.
-        """
-        if key not in MAGNETIC_FIELD_LABEL:
-            raise ValueError(f"Key '{key}' is not a valid magnetic field component. "
-                             f"Valid keys are: {MAGNETIC_FIELD_LABEL}")
-        return self._magnetic_fields[key]
-
-    @check_process_state
-    def _mapfl_id(self):
-        """
-        Request the :attr:`Tracer.mapfl_id` of the subprocess tracer.
-
-        This sends a message to the child process asking for its ID.
-
-        .. note::
-            Return handling and error checking is done in the
-            :func:`~mapflpy.tracer.check_process_state` decorator.
-        """
-        self._parent.send(("mapfl_id",))
-
-    @check_process_state
-    def _run(self):
-        """
-        Send run parameters and magnetic field paths to the subprocess.
-
-        This triggers :meth:`Tracer.run` inside the worker process with the
-        current parameter and field configuration.
-
-        .. note::
-            Return handling and error checking is done in the
-            :func:`~mapflpy.tracer.check_process_state` decorator.
-        """
-        self._parent.send(("run", self._mapfl_params.maps[0], self._magnetic_fields))
-
-    @check_process_state
-    def _trace(self,
-               lps: NDArray[np.float64],
-               buff: int,
-               direction: int | None = None):
-        """
-        Send trace request to the subprocess.
-
-        .. note::
-            Return handling and error checking is done in the
-            :func:`~mapflpy.tracer.check_process_state` decorator.
-
-        Parameters
-        ----------
-        lps : ndarray
-            Launch points array in shape (3, N), Fortran-ordered.
-        buff : int
-            Maximum number of steps in each trace.
-        direction : int | None, optional
-            Ignored; the subprocess reads the direction from the stored parameters.
-            Default is ``None``.
-        """
-        self._parent.send(("trace", lps, buff))

@@ -10,6 +10,3 @@ One :meth:`~mapflpy.tracer._Tracer.trace` call traces all launch points at once,
 and with the Python GIL released. The ``num_threads`` keyword sets how many OpenMP threads one trace call
 uses (the default is all cores). Use a ``with`` block (or :meth:`~mapflpy.tracer.Tracer.close`) to release
 a tracer's Fortran memory when you are done with it.
-
-The :class:`~mapflpy.tracer.TracerMP` class, which spawns one subprocess per instance, is deprecated: it
-is no longer needed to hold several tracers or to trace on several cores.
