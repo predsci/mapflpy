@@ -6,7 +6,7 @@ Perform forward and backward tracing of magnetic field lines.
 
 This example demonstrates how to use the :class:`~mapflpy.tracer.Tracer` class to perform
 forward and backward tracing of magnetic field lines using the
-:meth:`~mapflpy.tracer._Tracer.set_tracing_direction`
+:meth:`~mapflpy.tracer.Tracer.set_tracing_direction`
 method to explicitly set the tracing direction.
 
 .. attention::
@@ -61,11 +61,11 @@ launch_points = np.column_stack((rr, tt, pp))[0,...]
 
 # %%
 # To explicitly set the tracing direction, use the
-# :meth:`~mapflpy.tracer._Tracer.set_tracing_direction` method – **'f'** for forward,
-# **'b'** for backward – before calling the :meth:`~mapflpy.tracer._Tracer.trace` method.
+# :meth:`~mapflpy.tracer.Tracer.set_tracing_direction` method – **'f'** for forward,
+# **'b'** for backward – before calling the :meth:`~mapflpy.tracer.Tracer.trace` method.
 #
 # .. note::
-#    The :meth:`~mapflpy.tracer._Tracer.trace_fwd` and :meth:`~mapflpy.tracer._Tracer.trace_bwd`
+#    The :meth:`~mapflpy.tracer.Tracer.trace_fwd` and :meth:`~mapflpy.tracer.Tracer.trace_bwd`
 #    methods are simply convenience wrappers around this functionality.
 
 tracer.set_tracing_direction('f')

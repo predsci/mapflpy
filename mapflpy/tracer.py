@@ -29,7 +29,6 @@ from __future__ import annotations
 import os
 import threading
 import weakref
-from abc import ABC, abstractmethod
 from collections import ChainMap
 from collections.abc import Iterator, MutableMapping
 from contextlib import contextmanager
@@ -306,25 +305,22 @@ def state_modifier(method):
     return wrapper
 
 
-class _Tracer(MutableMapping, ABC):
+class Tracer(MutableMapping):
     """
-    Abstract base class for fieldline tracing with :mod:`mapflpy_fortran`.
+    Fieldline tracing with :mod:`mapflpy_fortran`, in the current Python process.
 
-    This class defines a mapping-like interface to configure tracing parameters
-    for the :mod:`mapflpy_fortran` module, a Python interface to the cross-compiled
-    ``mapfl`` Fortran code. It supports custom loading of magnetic field data and
-    provides common methods for managing the tracing lifecycle.
+    A mapping-like interface to configure the tracing parameters of the cross-compiled ``mapfl``
+    Fortran code. It supports custom loading of magnetic field data and manages the tracing
+    lifecycle.
 
-    .. warning::
-       This interface is designed as a base class for :class:`~mapflpy.tracer.Tracer`,
-       which implements the tracing logic and interaction with :mod:`mapflpy_fortran`.
+    Every instance owns an independent Fortran tracer (a handle into a fixed pool of 1024), so
+    any number of instances, with different fields and parameters, can coexist in one process
+    and be used from different Python threads. One :meth:`~mapflpy.tracer.Tracer.trace` call
+    traces all launch points at once, in parallel with OpenMP, and releases the GIL while it runs.
 
-       **Subclasses must implement the following methods**
-
-       - :meth:`__init__`
-       - :meth:`_run`
-       - :meth:`_trace`
-       - :meth:`_mapfl_id`
+    .. attention::
+        The Fortran tracer is released by :meth:`close`, by leaving a ``with`` block, or when the
+        instance is garbage collected. Close tracers you no longer need when creating many.
 
     Parameters
     ----------
@@ -337,40 +333,96 @@ class _Tracer(MutableMapping, ABC):
     bp : MagneticFieldArrayType, optional
         The phi component of the magnetic field: an HDF filepath, or a tuple of the
         data array and its ``(r, t, p)`` scales.
+    num_threads : int | None, optional
+        Number of OpenMP threads used by one trace call, between 1 and 512. ``None`` uses the
+        OpenMP default (all cores, or ``OMP_NUM_THREADS``). The result does not depend on it.
+        Default is ``None``.
 
     Other Parameters
     ----------------
     **mapfl_params
-        Additional parameters (named as in the ``mapfl.in`` file, with a trailing underscore).
-        These override defaults in :data:`~mapflpy.typing.DEFAULT_PARAMS`.
+        Additional tracing parameters (named as in the ``mapfl.in`` file, with a trailing
+        underscore). These parameters will override the default parameters defined in
+        :data:`~mapflpy.typing.DEFAULT_PARAMS`.
 
     Attributes
     ----------
     _mapfl_params : ~collections.ChainMap
-        Mapping of parameters pushed to the Fortran tracer by :meth:`run`.
+        Mapping of parameters pushed to the Fortran tracer by :meth:`~mapflpy.tracer.Tracer.run`.
     _stale : bool
-        Whether changes to :attr:`_mapfl_params` need to be propagated via :meth:`run`.
+        Indicates whether changes to :attr:`_mapfl_params` need to be propagated through :meth:`run`.
 
     Raises
     ------
+    RuntimeError
+        If all 1024 Fortran tracers are in use, or when a closed tracer is used.
     ValueError
-        If an invalid value is provided for magnetic field components.
+        If an invalid value is provided for the magnetic field components, ``num_threads``, or any
+        tracing parameter (raised before any Fortran code is entered).
     TypeError
-        If values are not of the expected type (``tuple`` or ``str``).
+        If the provided values for magnetic fields are not of the expected type (tuple or str),
+        or a magnetic field component is missing when the state is pushed.
     FileNotFoundError
-        If provided file paths do not exist.
+        If the provided file paths for magnetic fields or scalar fields do not exist.
+    NotImplementedError
+        If ``use_analytic_function_`` is set.
     ImportError
-        If :mod:`mapflpy_fortran` cannot be imported (shared library missing or not built).
+        If the `mapflpy_fortran` module cannot be imported, indicating that the Fortran
+        shared library is not available or not built correctly.
+
+    Notes
+    -----
+    :meth:`trace` pushes only what changed since the last successful push, and takes no lock
+    when nothing did. The field is copied into the Fortran tracer when a field array, its
+    scales, ``cubic_``, ``domain_r_min_``, ``domain_r_max_`` or ``verbose_`` was replaced (arrays
+    are compared by identity, so edits made in place are not noticed); the step parameters are
+    set again when they changed or the field was copied; the scalar field is read again when
+    its parameters changed or the file's size or modification time did. Changing the tracing
+    direction pushes nothing (unless file-driven modes are requested). An explicit :meth:`run`
+    always copies the field again, then sets the step parameters and the scalar field; call it
+    after editing a stored field array in place.
+
+    Without a direction flag set, :meth:`~mapflpy.tracer.Tracer.trace` traces backward; when both
+    flags are set it also traces backward.
+
+    One :class:`Tracer` must not be reconfigured (parameters, fields, :meth:`run`,
+    :meth:`close`) from one thread while another thread is tracing with it. Different
+    instances can be used from different threads freely. The directional methods
+    :meth:`~mapflpy.tracer.Tracer.trace_fwd`, :meth:`~mapflpy.tracer.Tracer.trace_bwd` and
+    :meth:`~mapflpy.tracer.Tracer.trace_fbwd` may also be called on one instance from several
+    threads and each uses the direction it was asked for; plain
+    :meth:`~mapflpy.tracer.Tracer.trace` follows the stored direction.
+
+    Tracers with scalar integration (``integrate_along_fl_`` or ``max_along_fl_``) use
+    process-wide ``mapfl`` state, so their traces run one at a time; all other traces from
+    different threads run concurrently.
+
+    Examples
+    --------
+    >>> with Tracer(br_path, bt_path, bp_path, num_threads=2) as tracer:  # doctest: +SKIP
+    ...     traces = tracer.trace_fwd(launch_points)
     """
 
     __hash__ = object.__hash__
 
-    @abstractmethod
     def __init__(self,
                  br: Optional[MagneticFieldArrayType] = None,
                  bt: Optional[MagneticFieldArrayType] = None,
                  bp: Optional[MagneticFieldArrayType] = None,
+                 *,
+                 num_threads: int | None = None,
                  **mapfl_params):
+        self._handle = 0
+        self._num_threads: int | None = None
+        self.num_threads = num_threads
+        self._mapfl = _load_mapfl()
+        self._pushed_fields: tuple[Any, ...] | None = None
+        self._pushed_step: tuple[Any, ...] | None = None
+        self._pushed_scalar: tuple[Any, ...] | None = None
+        self._pushed_modes: tuple[Any, ...] | None = None
+        self._integrating = False
+        self._push_lock = threading.Lock()
+
         # Combine user-provided, default, and fallback fields
         self._mapfl_params = ChainMap(mapfl_params, DEFAULT_PARAMS, DEFAULT_FIELDS)
 
@@ -379,6 +431,14 @@ class _Tracer(MutableMapping, ABC):
             if dim is not None:
                 self._set_field(label, dim)
         self._stale = True
+
+        with _exclusive():
+            handle = self._mapfl.tracer_create()
+        if handle == 0:
+            msg = "Cannot create a Tracer: all 1024 Fortran tracers are in use; close unused ones."
+            raise RuntimeError(msg)
+        self._handle = handle
+        self._finalizer = weakref.finalize(self, _DEFERRED_HANDLES.append, handle)
 
     def __repr__(self):
         return f"Tracer({self._mapfl_params})"
@@ -479,9 +539,7 @@ class _Tracer(MutableMapping, ABC):
     def mapfl_id(self) -> int:
         """Return an integer that identifies the Fortran tracer (useful for debugging).
 
-        The value is unique per process and instance; for :class:`Tracer` it is
-        ``os.getpid() * 65536 + handle``. Dispatches to overridden :meth:`_mapfl_id` method in
-        subclasses.
+        The value is unique per process and instance: ``os.getpid() * 65536 + handle``.
         """
         return self._mapfl_id()
 
@@ -656,26 +714,6 @@ class _Tracer(MutableMapping, ABC):
         self._mapfl_params['trace_fwd_'] = direction == 'f'
         self._mapfl_params['trace_bwd_'] = direction == 'b'
 
-    def run(self) -> None:
-        """
-        Initialize or reinitialize the internal Fortran state with current parameters.
-
-        Raises
-        ------
-        TypeError
-            If a magnetic field component has not been set.
-        ValueError
-            If a parameter or field is invalid (see :class:`Tracer`).
-        FileNotFoundError
-            If a scalar field, mesh or slice input file does not exist.
-        NotImplementedError
-            If ``use_analytic_function_`` is set.
-        RuntimeError
-            If the tracer is closed or the Fortran tracer pool is full.
-        """
-        self._run()
-        self._stale = False
-
     def trace(self,
               launch_points: Optional[ArrayLike] = None,
               buffer_size: int = DEFAULT_BUFFER_SIZE,
@@ -807,148 +845,6 @@ class _Tracer(MutableMapping, ABC):
         bwd_traces = self.trace_bwd(*args, **kwargs)
         return combine_fwd_bwd_traces(fwd_traces, bwd_traces)
 
-    # ---------------------------------
-    # mapflpy_fortran interface methods
-    # ---------------------------------
-
-    @abstractmethod
-    def _mapfl_id(self) -> int:
-        """Return an integer that identifies the Fortran tracer (unique per process/instance)."""
-
-    @abstractmethod
-    def _run(self) -> None:
-        """Invoke :meth:`run` with the current parameter set."""
-
-    @abstractmethod
-    def _trace(self,
-               lps: ArrayType,
-               buff: int,
-               direction: int | None = None
-               ) -> Traces:
-        """
-        Perform fieldline tracing for the (3, N) launch points `lps`.
-
-        `direction` is ``+1``, ``-1`` or ``None`` (derive it from the stored direction flags).
-        """
-
-
-class Tracer(_Tracer):
-    """
-    Concrete implementation of the :class:`_Tracer` class for in-process fieldline tracing.
-
-    Every instance owns an independent Fortran tracer (a handle into a fixed pool of 1024), so
-    any number of instances, with different fields and parameters, can coexist in one process
-    and be used from different Python threads. One :meth:`~mapflpy.tracer._Tracer.trace` call
-    traces all launch points at once, in parallel with OpenMP, and releases the GIL while it runs.
-
-    .. attention::
-        The Fortran tracer is released by :meth:`close`, by leaving a ``with`` block, or when the
-        instance is garbage collected. Close tracers you no longer need when creating many.
-
-    Parameters
-    ----------
-    br : MagneticFieldArrayType, optional
-        The radial component of the magnetic field: an HDF filepath, or a tuple of the
-        data array and its ``(r, t, p)`` scales.
-    bt : MagneticFieldArrayType, optional
-        The theta component of the magnetic field: an HDF filepath, or a tuple of the
-        data array and its ``(r, t, p)`` scales.
-    bp : MagneticFieldArrayType, optional
-        The phi component of the magnetic field: an HDF filepath, or a tuple of the
-        data array and its ``(r, t, p)`` scales.
-    num_threads : int | None, optional
-        Number of OpenMP threads used by one trace call, between 1 and 512. ``None`` uses the
-        OpenMP default (all cores, or ``OMP_NUM_THREADS``). The result does not depend on it.
-        Default is ``None``.
-    **mapfl_params : dict
-        Additional tracing parameters (named as in the ``mapfl.in`` file, with a trailing
-        underscore). These parameters will override the default parameters defined in
-        :data:`~mapflpy.typing.DEFAULT_PARAMS`.
-
-    Attributes
-    ----------
-    _mapfl_params : ~collections.ChainMap
-        Mapping of parameters pushed to the Fortran tracer by :meth:`~mapflpy.tracer._Tracer.run`.
-    _stale : bool
-        Indicates whether changes to :attr:`_mapfl_params` need to be propagated through :meth:`run`.
-
-    Raises
-    ------
-    RuntimeError
-        If all 1024 Fortran tracers are in use, or when a closed tracer is used.
-    ValueError
-        If an invalid value is provided for the magnetic field components, ``num_threads``, or any
-        tracing parameter (raised before any Fortran code is entered).
-    TypeError
-        If the provided values for magnetic fields are not of the expected type (tuple or str),
-        or a magnetic field component is missing when the state is pushed.
-    FileNotFoundError
-        If the provided file paths for magnetic fields or scalar fields do not exist.
-    NotImplementedError
-        If ``use_analytic_function_`` is set.
-    ImportError
-        If the `mapflpy_fortran` module cannot be imported, indicating that the Fortran
-        shared library is not available or not built correctly.
-
-    Notes
-    -----
-    :meth:`trace` pushes only what changed since the last successful push, and takes no lock
-    when nothing did. The field is copied into the Fortran tracer when a field array, its
-    scales, ``cubic_``, ``domain_r_min_``, ``domain_r_max_`` or ``verbose_`` was replaced (arrays
-    are compared by identity, so edits made in place are not noticed); the step parameters are
-    set again when they changed or the field was copied; the scalar field is read again when
-    its parameters changed or the file's size or modification time did. Changing the tracing
-    direction pushes nothing (unless file-driven modes are requested). An explicit :meth:`run`
-    always copies the field again, then sets the step parameters and the scalar field; call it
-    after editing a stored field array in place.
-
-    Without a direction flag set, :meth:`~mapflpy.tracer._Tracer.trace` traces backward; when both
-    flags are set it also traces backward.
-
-    One :class:`Tracer` must not be reconfigured (parameters, fields, :meth:`run`,
-    :meth:`close`) from one thread while another thread is tracing with it. Different
-    instances can be used from different threads freely. The directional methods
-    :meth:`~mapflpy.tracer._Tracer.trace_fwd`, :meth:`~mapflpy.tracer._Tracer.trace_bwd` and
-    :meth:`~mapflpy.tracer._Tracer.trace_fbwd` may also be called on one instance from several
-    threads and each uses the direction it was asked for; plain
-    :meth:`~mapflpy.tracer._Tracer.trace` follows the stored direction.
-
-    Tracers with scalar integration (``integrate_along_fl_`` or ``max_along_fl_``) use
-    process-wide ``mapfl`` state, so their traces run one at a time; all other traces from
-    different threads run concurrently.
-
-    Examples
-    --------
-    >>> with Tracer(br_path, bt_path, bp_path, num_threads=2) as tracer:  # doctest: +SKIP
-    ...     traces = tracer.trace_fwd(launch_points)
-    """
-
-    def __init__(self,
-                 br: Optional[MagneticFieldArrayType] = None,
-                 bt: Optional[MagneticFieldArrayType] = None,
-                 bp: Optional[MagneticFieldArrayType] = None,
-                 *,
-                 num_threads: int | None = None,
-                 **mapfl_params):
-        self._handle = 0
-        self._num_threads: int | None = None
-        self.num_threads = num_threads
-        self._mapfl = _load_mapfl()
-        self._pushed_fields: tuple[Any, ...] | None = None
-        self._pushed_step: tuple[Any, ...] | None = None
-        self._pushed_scalar: tuple[Any, ...] | None = None
-        self._pushed_modes: tuple[Any, ...] | None = None
-        self._integrating = False
-        self._push_lock = threading.Lock()
-        super().__init__(br=br, bt=bt, bp=bp, **mapfl_params)
-        with _exclusive():
-            handle = self._mapfl.tracer_create()
-        if handle == 0:
-            msg = "Cannot create a Tracer: all 1024 Fortran tracers are in use; close unused ones."
-            raise RuntimeError(msg)
-        self._handle = handle
-        self._finalizer = weakref.finalize(self, _DEFERRED_HANDLES.append, handle)
-
     def __enter__(self) -> Tracer:  # noqa: PYI034 (typing.Self needs Python 3.11)
         """Return the tracer; it is closed when the ``with`` block ends."""
         self._require_open()
@@ -994,7 +890,7 @@ class Tracer(_Tracer):
         Release the Fortran tracer and its memory.
 
         Calling :meth:`close` again does nothing. Any other use of a closed tracer, such as
-        :meth:`~mapflpy.tracer._Tracer.run` or :meth:`~mapflpy.tracer._Tracer.trace`, raises
+        :meth:`~mapflpy.tracer.Tracer.run` or :meth:`~mapflpy.tracer.Tracer.trace`, raises
         :py:class:`RuntimeError`.
         """
         with self._push_lock:

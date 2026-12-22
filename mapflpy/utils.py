@@ -195,10 +195,10 @@ def combine_fwd_bwd_traces(fwd_traces: Traces,
     Parameters
     ----------
     fwd_traces : Traces
-        Output from :meth:`~mapflpy.tracer._Tracer.trace()` when
+        Output from :meth:`~mapflpy.tracer.Tracer.trace()` when
         tracing direction is set to forward.
     bwd_traces : Traces
-        Output from :meth:`~mapflpy.tracer._Tracer.trace()` when
+        Output from :meth:`~mapflpy.tracer.Tracer.trace()` when
         tracing direction is set to backward.
 
     Returns

@@ -3,8 +3,8 @@
 Overview
 ========
 
-``mapflpy`` centers around the :class:`~mapflpy.tracer.Tracer` class (which inherits from the base
-:class:`~mapflpy.tracer._Tracer` class interface). Any number of :class:`~mapflpy.tracer.Tracer` objects can
+``mapflpy`` centers around the :class:`~mapflpy.tracer.Tracer` class, which implements the
+:class:`~collections.abc.MutableMapping` interface. Any number of :class:`~mapflpy.tracer.Tracer` objects can
 exist in one process, and each traces many field lines at once on several cores.
 
 The ``mapflpy_fortran`` shared-object is built from ``mapfl`` Fortran source code using
@@ -20,8 +20,8 @@ more flexible approach to tracing fieldlines. The wrapper gives every
 :class:`~mapflpy.tracer.Tracer` its own Fortran state (the field, the step parameters, and the
 scalar field), so the global variables of ``mapfl`` no longer limit how many tracers a process can hold.
 
-Multiple Tracers
-----------------
+Multiple Tracers and Threads
+----------------------------
 
 Every :class:`~mapflpy.tracer.Tracer` owns an independent Fortran tracer, so several instances (with
 different fields and parameters) can coexist in one process, and can be used from several Python
@@ -29,10 +29,7 @@ threads. Use ``with Tracer(...) as tracer:`` (or call :meth:`~mapflpy.tracer.Tra
 Fortran memory as soon as a tracer is no longer needed. :attr:`~mapflpy.tracer.Tracer.closed` tells
 whether a tracer has been closed; using a closed tracer raises a :py:class:`RuntimeError`.
 
-Multiple Tracers and Threads
-----------------------------
-
-One :meth:`~mapflpy.tracer._Tracer.trace` call traces all launch points at once, in parallel with OpenMP,
+One :meth:`~mapflpy.tracer.Tracer.trace` call traces all launch points at once, in parallel with OpenMP,
 and releases the Python GIL while it runs. The ``num_threads`` keyword (``None``, the default, uses
 all cores or ``OMP_NUM_THREADS``; otherwise an integer between 1 and 512) sets how many OpenMP threads
 one trace call uses. The traces do not depend on it.
@@ -55,11 +52,11 @@ one trace call uses. The traces do not depend on it.
 A few rules keep this safe:
 
 - Different instances can be used from different threads freely. One instance must not be reconfigured
-  (parameters, fields, :meth:`~mapflpy.tracer._Tracer.run`, :meth:`~mapflpy.tracer.Tracer.close`) from one
+  (parameters, fields, :meth:`~mapflpy.tracer.Tracer.run`, :meth:`~mapflpy.tracer.Tracer.close`) from one
   thread while another thread is tracing with it. The directional methods
-  (:meth:`~mapflpy.tracer._Tracer.trace_fwd`, :meth:`~mapflpy.tracer._Tracer.trace_bwd`,
-  :meth:`~mapflpy.tracer._Tracer.trace_fbwd`) may be called on one instance from several threads and each
-  returns the direction it was asked for. Plain :meth:`~mapflpy.tracer._Tracer.trace` follows the stored
+  (:meth:`~mapflpy.tracer.Tracer.trace_fwd`, :meth:`~mapflpy.tracer.Tracer.trace_bwd`,
+  :meth:`~mapflpy.tracer.Tracer.trace_fbwd`) may be called on one instance from several threads and each
+  returns the direction it was asked for. Plain :meth:`~mapflpy.tracer.Tracer.trace` follows the stored
   direction, so do not mix it with directional calls from other threads.
 - When several Python threads trace at once, give each tracer a small ``num_threads`` (for example ``1``)
   so the threads do not oversubscribe the cores.
@@ -69,8 +66,8 @@ A few rules keep this safe:
 Tracer as Dictionary
 --------------------
 
-The base :class:`~mapflpy.tracer._Tracer` class implements the :class:`~collections.abc.MutableMapping` interface,
-allowing for **Tracer** instances to behave like dictionaries. Under the hood,
+The :class:`~mapflpy.tracer.Tracer` class implements the :class:`~collections.abc.MutableMapping` interface,
+allowing **Tracer** instances to behave like dictionaries. Under the hood,
 the "mapfl.in" parameters are stored in a :class:`~collections.ChainMap` which contains a set of default
 parameters, as well as any user-specified changes (or additions) to the parameters.
 
@@ -89,9 +86,9 @@ parameters, as well as any user-specified changes (or additions) to the paramete
     tracer.clear()                                # reset parameters to defaults
 
 The one exception to this is the magnetic field data itself, which should be set using the
-:attr:`~mapflpy.tracer._Tracer.br`, :attr:`~mapflpy.tracer._Tracer.bt`, and
-:attr:`~mapflpy.tracer._Tracer.bp` properties (or, alternatively, the
-:meth:`~mapflpy.tracer._Tracer.load_fields` method).
+:attr:`~mapflpy.tracer.Tracer.br`, :attr:`~mapflpy.tracer.Tracer.bt`, and
+:attr:`~mapflpy.tracer.Tracer.bp` properties (or, alternatively, the
+:meth:`~mapflpy.tracer.Tracer.load_fields` method).
 
 .. code-block:: python
    :linenos:
@@ -115,24 +112,24 @@ Tracing Fieldines
 -----------------
 
 Once a :class:`~mapflpy.tracer.Tracer` instance has been created, and the magnetic field data has
-been set, field lines can be traced using the :meth:`~mapflpy.tracer._Tracer.trace` method.
+been set, field lines can be traced using the :meth:`~mapflpy.tracer.Tracer.trace` method.
 
 .. note::
    *Changes made to the input params or magnetic field data are pushed to the Fortran tracer by*
-   :meth:`~mapflpy.tracer._Tracer.trace` *itself, so calling* :meth:`~mapflpy.tracer._Tracer.run`
+   :meth:`~mapflpy.tracer.Tracer.trace` *itself, so calling* :meth:`~mapflpy.tracer.Tracer.run`
    *first is optional.* Only what changed is pushed: the field is copied again when a field array (or
    its scales, ``cubic_``, ``domain_r_min_``, ``domain_r_max_`` or ``verbose_``) was replaced, and the
    step parameters and scalar field when they changed. Changing the tracing direction pushes nothing.
 
    The current "staleness" of the tracer instance can be checked using
-   the :attr:`~mapflpy.tracer._Tracer.stale` property *i.e.* whether there have been
+   the :attr:`~mapflpy.tracer.Tracer.stale` property *i.e.* whether there have been
    any changes to the input parameters or magnetic field data since the last time the
-   last :meth:`~mapflpy.tracer._Tracer.run` method was called.
+   last :meth:`~mapflpy.tracer.Tracer.run` method was called.
 
-   An explicit :meth:`~mapflpy.tracer._Tracer.run` always pushes everything again. Call it after
+   An explicit :meth:`~mapflpy.tracer.Tracer.run` always pushes everything again. Call it after
    editing a stored field array in place, since arrays are compared by identity. File-driven modes
    (mesh, slice, and other output files) run when their inputs change or on an explicit
-   :meth:`~mapflpy.tracer._Tracer.run`, not on every implicit trace.
+   :meth:`~mapflpy.tracer.Tracer.run`, not on every implicit trace.
 
 .. code-block:: python
    :linenos:
@@ -147,7 +144,7 @@ been set, field lines can be traced using the :meth:`~mapflpy.tracer._Tracer.tra
    print(tracer.stale)         # True, since a parameter has changed
 
 .. note::
-   If :meth:`~mapflpy.tracer._Tracer.trace` is called while the tracer is stale, the changed state is
+   If :meth:`~mapflpy.tracer.Tracer.trace` is called while the tracer is stale, the changed state is
    pushed automatically (see above).
 
 .. code-block:: python
@@ -167,7 +164,7 @@ been set, field lines can be traced using the :meth:`~mapflpy.tracer._Tracer.tra
    tracer.trace(lps, buffer_size=1000)  # will call run() if stale
 
 Traces can be performed "forward" or "backward" by calling the
-:meth:`~mapflpy.tracer._Tracer.set_tracing_direction` method with either
+:meth:`~mapflpy.tracer.Tracer.set_tracing_direction` method with either
 ``'f'`` (forward) or ``'b'`` (backward).
 
 *Two separate calls must be made to trace in both directions. The resulting
@@ -218,7 +215,7 @@ Example of iterating through a series of states within a time-dependent run:
        )
        traces.append(tracer.trace(lps, buffer_size=1000))  # will call run() if stale
 
-The result of :meth:`~mapflpy.tracer._Tracer.trace` is a :class:`~mapflpy.globals.Traces` object –
+The result of :meth:`~mapflpy.tracer.Tracer.trace` is a :class:`~mapflpy.globals.Traces` object –
 a named-tuple-like container for the traced fieldlines. This structure contains the following attributes:
 
 - ``geometry`` : an **N x 3 x M** array of the traced fieldline coordinates, *i.e.* the

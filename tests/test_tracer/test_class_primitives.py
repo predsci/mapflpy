@@ -1,4 +1,5 @@
 import gc
+from collections.abc import MutableMapping
 
 
 def test_tracer_module_import(tracer_cls):
@@ -15,6 +16,20 @@ def test_class_instantiation(Tracer):
 def test_tracer_module_exports_only_tracer(tracer_cls):
     assert tracer_cls.__all__ == ["Tracer"]
     assert not hasattr(tracer_cls, "TracerMP")
+
+
+def test_tracer_is_a_single_mutable_mapping_class(tracer_cls, Tracer):
+    assert not hasattr(tracer_cls, "_Tracer")
+    assert Tracer.__mro__[1] is MutableMapping
+    with Tracer() as t:
+        n = len(t)
+        t["domain_r_min_"] = 7.0
+        t._stale = False
+        t["domain_r_min_"] = 8.0
+        assert t["domain_r_min_"] == 8.0
+        assert t.stale is True
+        assert "domain_r_min_" in list(iter(t))
+        assert len(t) == n
 
 
 def test_initial_state(tracer_instance, defaults):

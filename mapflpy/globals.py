@@ -211,7 +211,7 @@ DEFAULT_FIELDS = MappingProxyType({
 # ------------------------------------------------------------------------------
 # The following MAPFL_PARAMS are modeled after the mapfl.in file. However, the
 # following key-value pairs are not exhaustive; rather, they are a *working*
-# configuration that will suit most general uses of the _Tracer class.
+# configuration that will suit most general uses of the Tracer class.
 # ------------------------------------------------------------------------------
 DEFAULT_PARAMS = MappingProxyType({
     'integrate_along_fl_': False,
@@ -301,7 +301,7 @@ DEFAULT_PARAMS = MappingProxyType({
 })
 """Base dictionary for MAPFL parameters used in tracing operations.
 
-For general use of the :class:`~mapflpy.tracer._Tracer` class (and its subclasses), 
+For general use of the :class:`~mapflpy.tracer.Tracer` class,
 these parameters should be sufficient.
 
 .. warning::

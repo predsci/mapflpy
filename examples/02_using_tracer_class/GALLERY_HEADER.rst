@@ -6,7 +6,7 @@ class directly. Every :class:`~mapflpy.tracer.Tracer` owns an independent Fortra
 of instances (each with its own magnetic field and ``mapfl`` parameters) can exist in the same process
 at the same time, and they can be used from different Python threads.
 
-One :meth:`~mapflpy.tracer._Tracer.trace` call traces all launch points at once, in parallel with OpenMP
+One :meth:`~mapflpy.tracer.Tracer.trace` call traces all launch points at once, in parallel with OpenMP
 and with the Python GIL released. The ``num_threads`` keyword sets how many OpenMP threads one trace call
 uses (the default is all cores). Use a ``with`` block (or :meth:`~mapflpy.tracer.Tracer.close`) to release
 a tracer's Fortran memory when you are done with it.

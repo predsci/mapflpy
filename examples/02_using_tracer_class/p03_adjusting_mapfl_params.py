@@ -76,9 +76,9 @@ plt.show()
 # Now, adjust some of the mapfl parameters using the Tracer-as-dictionary pattern.
 #
 # .. attention::
-#    The base :class:`~mapflpy.tracer._Tracer` class extends the
+#    The :class:`~mapflpy.tracer.Tracer` class extends the
 #    :class:`~collections.abc.MutableMapping` interface, allowing users to interact with a tracer's
-#    :data:`~mapflpy.tracer._Tracer.params` property as if it were a dictionary.
+#    :data:`~mapflpy.tracer.Tracer.params` property as if it were a dictionary.
 
 tracer['domain_r_min_'] = 10    # Directly set the minimum radius parameter
 tracer['domain_r_max_'] = 20    # Directly set the maximum radius parameter

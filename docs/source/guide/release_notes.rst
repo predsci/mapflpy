@@ -61,5 +61,5 @@ Fixed
 - :func:`~mapflpy.utils.get_fieldline_polarity` took the sign of :math:`B_r` for some open field
   lines from another line's footpoint when a set mixed inner-to-outer and outer-to-inner lines.
   Each open line now takes its polarity from its own inner-boundary footpoint.
-- :meth:`~mapflpy.tracer._Tracer.trace_fwd` and :meth:`~mapflpy.tracer._Tracer.trace_bwd` always
+- :meth:`~mapflpy.tracer.Tracer.trace_fwd` and :meth:`~mapflpy.tracer.Tracer.trace_bwd` always
   trace in the direction they name, also when several threads share one tracer.

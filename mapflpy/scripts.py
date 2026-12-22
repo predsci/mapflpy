@@ -63,7 +63,7 @@ def run_forward_tracing(br: PathType,
     Run forward tracing using :class:`~mapflpy.tracer.Tracer`.
 
     This function initializes a :class:`~mapflpy.tracer.Tracer` instance and calls the
-    :meth:`~mapflpy.tracer._Tracer.trace_fwd` method to perform forward tracing from the specified
+    :meth:`~mapflpy.tracer.Tracer.trace_fwd` method to perform forward tracing from the specified
     launch points. The buffer size can be adjusted to control the number of points in the trace geometry.
 
     .. note::
@@ -93,7 +93,7 @@ def run_forward_tracing(br: PathType,
 
     See Also
     --------
-    :meth:`~mapflpy.tracer._Tracer.trace_fwd`
+    :meth:`~mapflpy.tracer.Tracer.trace_fwd`
     """
     with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_fwd(launch_points, buffer_size)
@@ -110,7 +110,7 @@ def run_backward_tracing(br: PathType,
     Run backward tracing using :class:`~mapflpy.tracer.Tracer`.
 
     This function initializes a :class:`~mapflpy.tracer.Tracer` instance and calls the
-    :meth:`~mapflpy.tracer._Tracer.trace_bwd` method to perform backward tracing from the specified
+    :meth:`~mapflpy.tracer.Tracer.trace_bwd` method to perform backward tracing from the specified
     launch points. The buffer size can be adjusted to control the number of points in the trace geometry.
 
     .. note::
@@ -140,7 +140,7 @@ def run_backward_tracing(br: PathType,
 
     See Also
     --------
-    :meth:`~mapflpy.tracer._Tracer.trace_bwd`
+    :meth:`~mapflpy.tracer.Tracer.trace_bwd`
     """
     with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_bwd(launch_points, buffer_size)
@@ -157,7 +157,7 @@ def run_fwdbwd_tracing(br: PathType,
     Run forward and backward tracing using :class:`~mapflpy.tracer.Tracer`.
 
     This function initializes a :class:`~mapflpy.tracer.Tracer` instance and calls the
-    :meth:`~mapflpy.tracer._Tracer.trace_fbwd` method to perform forward and backward tracing
+    :meth:`~mapflpy.tracer.Tracer.trace_fbwd` method to perform forward and backward tracing
     from the specified launch points. The buffer size can be adjusted to control the number
     of points in the trace geometry.
 
@@ -188,7 +188,7 @@ def run_fwdbwd_tracing(br: PathType,
 
     See Also
     --------
-    :meth:`~mapflpy.tracer._Tracer.trace_fbwd`
+    :meth:`~mapflpy.tracer.Tracer.trace_fbwd`
     """
     with Tracer(br, bt, bp, **kwargs) as tracer:
         return tracer.trace_fbwd(launch_points, buffer_size)
