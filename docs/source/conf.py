@@ -104,7 +104,7 @@ viewcode_line_numbers = True
 extensions.append("sphinx.ext.autosummary")
 
 root_package = project
-exclude_private = False
+exclude_private = True
 exclude_tests = True
 exclude_dunder = True
 sort_members = True
