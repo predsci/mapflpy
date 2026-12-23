@@ -305,9 +305,8 @@ For general use of the :class:`~mapflpy.tracer.Tracer` class,
 these parameters should be sufficient.
 
 .. warning::
-    This set of parameters is modeled after the ``mapfl.in`` file. With that said, 
-    ``mapflpy`` does not yet implement all possible functionality from the original
-    ``MAPFL`` Fortran. Therefore, some parameters may be ignored or not yet implemented.
-    Future releases will aim to expand this functionality, and the documentation will
-    be extended to articulate which of these parameters can be manipulated.  
+    This set of parameters is modeled after the ``mapfl.in`` file. With that said,
+    ``mapflpy`` does not implement all possible functionality from the original
+    ``MAPFL`` Fortran, so some parameters are ignored or apply only to the file-driven
+    modes. See :ref:`parameters` for the type, default and effect of every parameter.
 """
