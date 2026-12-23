@@ -60,6 +60,14 @@ traces_cor = tracer_cor.trace_fwd(cor_launch_points)
 traces_hel = tracer_hel.trace_bwd(hel_launch_points)
 
 # %%
+# ``num_threads`` and ``buffer_size`` are attributes of the tracer, and either can be passed to a
+# single trace call instead. A value passed to a call applies to that call only and leaves the
+# attribute unchanged.
+
+short_traces = tracer_cor.trace_fwd(cor_launch_points, buffer_size=500, num_threads=1)
+print(short_traces.geometry.shape, tracer_cor.buffer_size, tracer_cor.num_threads)
+
+# %%
 # Different tracers can also be driven from different Python threads. Each trace call
 # releases the GIL while it runs, so the two calls overlap. When several Python threads trace
 # at once, a small ``num_threads`` per tracer avoids oversubscribing the cores.

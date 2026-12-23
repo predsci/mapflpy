@@ -23,6 +23,12 @@ Two tracers with independent fields in one process:
 >>> from mapflpy.tracer import Tracer
 >>> with Tracer(br_path, bt_path, bp_path, num_threads=4) as tracer:  # doctest: +SKIP
 ...     traces = tracer.trace_fwd(launch_points)
+
+``num_threads`` and ``buffer_size`` are attributes that one trace call can override:
+
+>>> with Tracer(br_path, bt_path, bp_path, buffer_size=5000) as tracer:  # doctest: +SKIP
+...     tracer.num_threads = 2
+...     traces = tracer.trace_fwd(launch_points, buffer_size=500, num_threads=1)
 """
 from __future__ import annotations
 
@@ -967,7 +973,7 @@ class Tracer(MutableMapping):
     @property
     def num_threads(self) -> int | None:
         """
-        Number of OpenMP threads used by one trace call (``None`` for the OpenMP default).
+        Number of OpenMP threads for a trace call that gives none (``None``: the OpenMP default).
 
         Raises
         ------

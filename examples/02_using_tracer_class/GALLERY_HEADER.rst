@@ -8,5 +8,7 @@ at the same time, and they can be used from different Python threads.
 
 One :meth:`~mapflpy.tracer.Tracer.trace` call traces all launch points at once, in parallel with OpenMP
 and with the Python GIL released. The ``num_threads`` keyword sets how many OpenMP threads one trace call
-uses (the default is all cores). Use a ``with`` block (or :meth:`~mapflpy.tracer.Tracer.close`) to release
+uses (the default is all cores), and ``buffer_size`` sets the maximum number of points per field line.
+Both can be given when the tracer is created, changed later as attributes, or passed to a single trace
+call. Use a ``with`` block (or :meth:`~mapflpy.tracer.Tracer.close`) to release
 a tracer's Fortran memory when you are done with it.
