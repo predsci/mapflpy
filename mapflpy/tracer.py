@@ -403,7 +403,7 @@ class Tracer(MutableMapping):
     **mapfl_params
         Additional tracing parameters (named as in the ``mapfl.in`` file, with a trailing
         underscore). These parameters will override the default parameters defined in
-        :data:`~mapflpy.typing.DEFAULT_PARAMS`.
+        :data:`~mapflpy.globals.DEFAULT_PARAMS`.
 
     Attributes
     ----------
@@ -930,7 +930,7 @@ class Tracer(MutableMapping):
         Perform fieldline tracing in both forward and backward directions.
 
         This is a convenience method equivalent to calling ``trace_fwd()`` and ``trace_bwd()``
-        sequentially, combining the results into a single :py:class:`~mapflpy.typing.Traces` object.
+        sequentially, combining the results into a single :class:`~mapflpy.globals.Traces` object.
         ``buffer_size`` and ``num_threads`` apply to each direction.
 
         Parameters
