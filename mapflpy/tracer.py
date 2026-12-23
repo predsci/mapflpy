@@ -255,6 +255,61 @@ def _exclusive() -> Iterator[None]:
         yield
 
 
+def _validated_buffer_size(value: Any) -> int:
+    """
+    Check a ``buffer_size`` value.
+
+    Parameters
+    ----------
+    value : Any
+        The candidate value.
+
+    Returns
+    -------
+    out : int
+        The value as a Python integer.
+
+    Raises
+    ------
+    ValueError
+        If the value is not an integer (``bool`` excluded) of at least 2.
+    """
+    is_int = isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+    if not is_int or value < _MIN_BUFFER_SIZE:
+        msg = f"buffer_size must be an integer of at least {_MIN_BUFFER_SIZE}, got {value!r}."
+        raise ValueError(msg)
+    return int(value)
+
+
+def _validated_num_threads(value: Any) -> int | None:
+    """
+    Check a ``num_threads`` value.
+
+    Parameters
+    ----------
+    value : Any
+        The candidate value.
+
+    Returns
+    -------
+    out : int | None
+        ``None``, or the value as a Python integer.
+
+    Raises
+    ------
+    ValueError
+        If the value is neither ``None`` nor an integer (``bool`` excluded) from 1 to 512.
+    """
+    if value is None:
+        return None
+    is_int = isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+    if not is_int or not 1 <= value <= _MAX_NUM_THREADS:
+        msg = (f"num_threads must be None or an integer between 1 and "
+               f"{_MAX_NUM_THREADS}, got {value!r}.")
+        raise ValueError(msg)
+    return int(value)
+
+
 def _same(a: object, b: object) -> bool:
     """
     Compare two values taken from the parameters without comparing array contents.
@@ -336,7 +391,12 @@ class Tracer(MutableMapping):
     num_threads : int | None, optional
         Number of OpenMP threads used by one trace call, between 1 and 512. ``None`` uses the
         OpenMP default (all cores, or ``OMP_NUM_THREADS``). The result does not depend on it.
-        Default is ``None``.
+        Default is ``None``. Also an attribute, and overridden for one call by the ``num_threads``
+        argument of the ``trace`` methods.
+    buffer_size : int, optional
+        Maximum number of points per traced field line, at least 2. Also an attribute, and
+        overridden for one call by the ``buffer_size`` argument of the ``trace`` methods.
+        Default is :data:`~mapflpy.globals.DEFAULT_BUFFER_SIZE`.
 
     Other Parameters
     ----------------
@@ -357,8 +417,8 @@ class Tracer(MutableMapping):
     RuntimeError
         If all 1024 Fortran tracers are in use, or when a closed tracer is used.
     ValueError
-        If an invalid value is provided for the magnetic field components, ``num_threads``, or any
-        tracing parameter (raised before any Fortran code is entered).
+        If an invalid value is provided for the magnetic field components, ``num_threads``,
+        ``buffer_size`` or any tracing parameter (raised before any Fortran code is entered).
     TypeError
         If the provided values for magnetic fields are not of the expected type (tuple or str),
         or a magnetic field component is missing when the state is pushed.
@@ -381,6 +441,11 @@ class Tracer(MutableMapping):
     direction pushes nothing (unless file-driven modes are requested). An explicit :meth:`run`
     always copies the field again, then sets the step parameters and the scalar field; call it
     after editing a stored field array in place.
+
+    ``buffer_size`` and ``num_threads`` are plain attributes, not tracing parameters: changing
+    them pushes nothing and does not make the tracer stale. A value passed to a ``trace`` call
+    takes precedence over the attribute for that call only; ``None`` there means "use the
+    attribute".
 
     Without a direction flag set, :meth:`~mapflpy.tracer.Tracer.trace` traces backward; when both
     flags are set it also traces backward.
@@ -411,10 +476,13 @@ class Tracer(MutableMapping):
                  bp: Optional[MagneticFieldArrayType] = None,
                  *,
                  num_threads: int | None = None,
+                 buffer_size: int = DEFAULT_BUFFER_SIZE,
                  **mapfl_params):
         self._handle = 0
         self._num_threads: int | None = None
+        self._buffer_size = DEFAULT_BUFFER_SIZE
         self.num_threads = num_threads
+        self.buffer_size = buffer_size
         self._mapfl = _load_mapfl()
         self._pushed_fields: tuple[Any, ...] | None = None
         self._pushed_step: tuple[Any, ...] | None = None
@@ -661,11 +729,7 @@ class Tracer(MutableMapping):
         ValueError
             If a launch point is not finite or ``buffer_size`` is not an integer of at least 2.
         """
-        is_int = isinstance(buffer_size, (int, np.integer)) and not isinstance(buffer_size, bool)
-        if not is_int or buffer_size < _MIN_BUFFER_SIZE:
-            msg = (f"buffer_size must be an integer of at least {_MIN_BUFFER_SIZE}, "
-                   f"got {buffer_size!r}.")
-            raise ValueError(msg)
+        _validated_buffer_size(buffer_size)
         if not np.all(np.isfinite(lps)):
             msg = "Launch points must be finite; found NaN or infinite values."
             raise ValueError(msg)
@@ -716,7 +780,9 @@ class Tracer(MutableMapping):
 
     def trace(self,
               launch_points: Optional[ArrayLike] = None,
-              buffer_size: int = DEFAULT_BUFFER_SIZE,
+              buffer_size: int | None = None,
+              *,
+              num_threads: int | None = None,
               **kwargs
               ) -> Traces:
         """
@@ -728,8 +794,12 @@ class Tracer(MutableMapping):
         ----------
         launch_points : Arraylike | None, optional
             Array of shape (3, N) for r, t, p coordinates. If None, uses defaults.
-        buffer_size : int
-            Maximum number of steps per fieldline.
+        buffer_size : int | None, optional
+            Maximum number of points per fieldline, at least 2, for this call only. ``None`` uses
+            :attr:`buffer_size`. Default is ``None``.
+        num_threads : int | None, optional
+            Number of OpenMP threads, between 1 and 512, for this call only. ``None`` uses
+            :attr:`num_threads`. Default is ``None``.
         **kwargs
             Extra arguments passed to default launch point generator if ``launch_points`` is None.
 
@@ -743,8 +813,8 @@ class Tracer(MutableMapping):
         ------
         ValueError
             If the launch points are not finite or cannot be shaped into (3, N), if
-            ``buffer_size`` is not an integer of at least 2, or if the state is invalid
-            (see :meth:`run`).
+            ``buffer_size`` is not an integer of at least 2, if ``num_threads`` is not an integer
+            between 1 and 512, or if the state is invalid (see :meth:`run`).
         RuntimeError
             If the tracer is closed.
 
@@ -758,12 +828,15 @@ class Tracer(MutableMapping):
         - t (co-latitude) is in radians,
         - p (longitude) is in radians.
         """
-        return self._trace_directed(None, launch_points, buffer_size, **kwargs)
+        return self._trace_directed(None, launch_points, buffer_size,
+                                    num_threads=num_threads, **kwargs)
 
     def _trace_directed(self,
                         direction: int | None,
                         launch_points: Optional[ArrayLike] = None,
-                        buffer_size: int = DEFAULT_BUFFER_SIZE,
+                        buffer_size: int | None = None,
+                        *,
+                        num_threads: int | None = None,
                         **kwargs: Any
                         ) -> Traces:
         """
@@ -775,8 +848,10 @@ class Tracer(MutableMapping):
             ``+1`` (forward), ``-1`` (backward) or ``None`` to use the stored direction flags.
         launch_points : Arraylike | None, optional
             Array of shape (3, N) for r, t, p coordinates. If None, uses defaults.
-        buffer_size : int
-            Maximum number of steps per fieldline.
+        buffer_size : int | None, optional
+            Per-call buffer size; ``None`` uses :attr:`buffer_size`. Default is ``None``.
+        num_threads : int | None, optional
+            Per-call thread count; ``None`` uses :attr:`num_threads`. Default is ``None``.
         **kwargs
             Extra arguments passed to default launch point generator if ``launch_points`` is None.
 
@@ -793,10 +868,16 @@ class Tracer(MutableMapping):
             If the tracer is closed.
         """
         lps = self._parse_launch_points(launch_points, **kwargs)
+        if buffer_size is None:
+            buffer_size = self._buffer_size
         self._check_trace_request(lps, buffer_size)
+        if num_threads is None:
+            num_threads = self._num_threads
+        else:
+            num_threads = _validated_num_threads(num_threads)
         if self._stale:
             self._run()
-        return self._trace(lps, buffer_size, direction)
+        return self._trace(lps, buffer_size, direction, num_threads)
 
     def trace_fwd(self, *args: Any, **kwargs: Any) -> Traces:
         """
@@ -804,6 +885,14 @@ class Tracer(MutableMapping):
 
         This is a convenience method equivalent to calling ``set_tracing_direction('f')``
         before invoking ``trace``.
+
+        Parameters
+        ----------
+        *args
+            ``launch_points`` and ``buffer_size``, as for :meth:`trace`.
+        **kwargs
+            ``buffer_size`` and ``num_threads`` (this call only, ``None`` uses the attribute)
+            and the launch point generator arguments, as for :meth:`trace`.
 
         See Also
         --------
@@ -820,6 +909,14 @@ class Tracer(MutableMapping):
         This is a convenience method equivalent to calling ``set_tracing_direction('b')``
         before invoking ``trace``.
 
+        Parameters
+        ----------
+        *args
+            ``launch_points`` and ``buffer_size``, as for :meth:`trace`.
+        **kwargs
+            ``buffer_size`` and ``num_threads`` (this call only, ``None`` uses the attribute)
+            and the launch point generator arguments, as for :meth:`trace`.
+
         See Also
         --------
         :meth:`trace`
@@ -834,6 +931,15 @@ class Tracer(MutableMapping):
 
         This is a convenience method equivalent to calling ``trace_fwd()`` and ``trace_bwd()``
         sequentially, combining the results into a single :py:class:`~mapflpy.typing.Traces` object.
+        ``buffer_size`` and ``num_threads`` apply to each direction.
+
+        Parameters
+        ----------
+        *args
+            ``launch_points`` and ``buffer_size``, as for :meth:`trace`.
+        **kwargs
+            ``buffer_size`` and ``num_threads`` (this call only, ``None`` uses the attribute)
+            and the launch point generator arguments, as for :meth:`trace`.
 
         See Also
         --------
@@ -872,14 +978,23 @@ class Tracer(MutableMapping):
 
     @num_threads.setter
     def num_threads(self, value: int | None) -> None:
-        if value is not None:
-            if isinstance(value, bool) or not isinstance(value, (int, np.integer)) \
-                    or not 1 <= value <= _MAX_NUM_THREADS:
-                msg = (f"num_threads must be None or an integer between 1 and "
-                       f"{_MAX_NUM_THREADS}, got {value!r}.")
-                raise ValueError(msg)
-            value = int(value)
-        self._num_threads = value
+        self._num_threads = _validated_num_threads(value)
+
+    @property
+    def buffer_size(self) -> int:
+        """
+        Maximum number of points per traced field line, used when a trace call gives none.
+
+        Raises
+        ------
+        ValueError
+            On assignment, if the value is not an integer of at least 2.
+        """
+        return self._buffer_size
+
+    @buffer_size.setter
+    def buffer_size(self, value: int) -> None:
+        self._buffer_size = _validated_buffer_size(value)
 
     @property
     def closed(self) -> bool:
@@ -1197,7 +1312,11 @@ class Tracer(MutableMapping):
                     _check_ierr('run_modes', mapfl.run_modes(handle, **modes))
                     self._pushed_modes = modes_key
 
-    def _batch(self, lps: ArrayLike, buff: int, direction: int) -> tuple[Any, ...]:
+    def _batch(self,
+               lps: ArrayLike,
+               buff: int,
+               direction: int,
+               num_threads: int | None = None) -> tuple[Any, ...]:
         """
         Call ``trace_batch`` (the caller holds the module lock).
 
@@ -1209,6 +1328,8 @@ class Tracer(MutableMapping):
             Maximum number of points per fieldline.
         direction : int
             ``+1`` (forward) or ``-1`` (backward).
+        num_threads : int | None, optional
+            Number of OpenMP threads; ``None`` uses the OpenMP default. Default is ``None``.
 
         Returns
         -------
@@ -1218,7 +1339,7 @@ class Tracer(MutableMapping):
         result: tuple[Any, ...] = self._mapfl.trace_batch(
             handle=self._handle,
             direction=direction,
-            num_threads=self._num_threads or 0,
+            num_threads=num_threads or 0,
             s0=np.asfortranarray(lps, dtype=np.float64),
             svec_n=buff)
         return result
@@ -1226,7 +1347,8 @@ class Tracer(MutableMapping):
     def _trace(self,
                lps: ArrayLike,
                buff: int,
-               direction: int | None = None) -> Traces:
+               direction: int | None = None,
+               num_threads: int | None = None) -> Traces:
         """
         Run fieldline tracing from a set of launch points.
 
@@ -1240,6 +1362,9 @@ class Tracer(MutableMapping):
         direction : int | None, optional
             ``+1`` (forward) or ``-1`` (backward). ``None`` derives it from the stored direction
             flags. Default is ``None``.
+        num_threads : int | None, optional
+            Number of OpenMP threads for this call; ``None`` uses the OpenMP default. Default is
+            ``None``.
 
         Returns
         -------
@@ -1269,10 +1394,10 @@ class Tracer(MutableMapping):
         if not self._integrating:
             with _LOCK.shared():
                 if not self._integrating:
-                    result = self._batch(lps, buff, direction)
+                    result = self._batch(lps, buff, direction, num_threads)
         if result is None:
             with _exclusive():
-                result = self._batch(lps, buff, direction)
+                result = self._batch(lps, buff, direction, num_threads)
         s1, integral, traced, traces, ierr = result
         _check_ierr('trace_batch', ierr)
         return Traces(traces, lps, s1, traced.astype(bool), integral)

@@ -34,6 +34,15 @@ and releases the Python GIL while it runs. The ``num_threads`` keyword (``None``
 all cores or ``OMP_NUM_THREADS``; otherwise an integer between 1 and 512) sets how many OpenMP threads
 one trace call uses. The traces do not depend on it.
 
+``num_threads`` and ``buffer_size`` can each be set in three ways: at instantiation
+(``Tracer(..., num_threads=4, buffer_size=1000)``), as an attribute
+(``tracer.num_threads = 2``), or for a single trace call
+(``tracer.trace(lps, buffer_size=500, num_threads=1)``). A value given to a trace call takes
+precedence over the attribute for that call only and leaves the attribute unchanged; ``None`` in a
+call means "use the attribute". Otherwise the attribute applies, and its default is ``None`` (the
+OpenMP default) for ``num_threads`` and 2000 for ``buffer_size``. Neither is a ``mapfl`` parameter,
+so changing them does not mark the tracer stale.
+
 .. code-block:: python
    :linenos:
 
@@ -59,7 +68,9 @@ A few rules keep this safe:
   returns the direction it was asked for. Plain :meth:`~mapflpy.tracer.Tracer.trace` follows the stored
   direction, so do not mix it with directional calls from other threads.
 - When several Python threads trace at once, give each tracer a small ``num_threads`` (for example ``1``)
-  so the threads do not oversubscribe the cores.
+  so the threads do not oversubscribe the cores. When threads share one tracer, pass ``num_threads``
+  (and ``buffer_size``) to each trace call instead of assigning the attributes, so the calls do not
+  interfere with one another.
 - Tracers that integrate a scalar field (``integrate_along_fl_`` or ``max_along_fl_``) use process-wide
   ``mapfl`` state, so their traces run one at a time (each still uses OpenMP).
 
@@ -163,6 +174,9 @@ been set, field lines can be traced using the :meth:`~mapflpy.tracer.Tracer.trac
    tracer = Tracer()
    tracer.load_fields( ... )            # load magnetic field data
    tracer.trace(lps, buffer_size=1000)  # pushes any changed state first
+
+   tracer.buffer_size = 1000            # or set the default for later calls
+   tracer.trace(lps)
 
 The direction of a trace can be chosen per call with :meth:`~mapflpy.tracer.Tracer.trace_fwd`
 (forward), :meth:`~mapflpy.tracer.Tracer.trace_bwd` (backward) and

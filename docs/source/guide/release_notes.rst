@@ -15,6 +15,9 @@ New
 - Tracing is parallel. One call traces all launch points on several cores with OpenMP; the
   ``num_threads`` keyword and property of :class:`~mapflpy.tracer.Tracer` set the thread count
   (``None``, the default, uses the OpenMP default; the maximum is 512).
+- ``buffer_size`` and ``num_threads`` are attributes of :class:`~mapflpy.tracer.Tracer`. Each can
+  be given at instantiation, changed afterward, or passed to a single ``trace`` call, which takes
+  precedence over the attribute for that call only.
 - :class:`~mapflpy.tracer.Tracer` is thread-safe and releases the Python GIL while tracing, so
   different tracers can trace at the same time from different Python threads.
 - :class:`~mapflpy.tracer.Tracer` is a context manager and gains
