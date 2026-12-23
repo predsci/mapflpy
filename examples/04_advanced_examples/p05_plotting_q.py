@@ -5,9 +5,9 @@ Plotting the Squashing Factor
 This example demonstrates how to use and plot the :func:`~mapflpy.scripts.compute_q_on_surface`
 to visualize key topology and morphology metrics of the magnetic field.
 The :func:`~mapflpy.scripts.compute_q_on_surface` combines :func:`~mapflpy.scripts.expansion_factor` with
- :func:`~mapflpy.utils.calc_jacobian` and :func:`~mapflpy.utils.calc_q` using
- :func:`~mapflpy.scripts.map_pt_forward` or :func:`~mapflpy.scripts.map_pt_backward`
- to calculate the squashing factor.
+:func:`~mapflpy.utils.calc_jacobian` and :func:`~mapflpy.utils.calc_q` using
+:func:`~mapflpy.scripts.map_pt_forward` or :func:`~mapflpy.scripts.map_pt_backward`
+to calculate the squashing factor.
 
 For a more complete description of the squashing factor, see
 `Titov et al. 2007 <https://ui.adsabs.harvard.edu/abs/2007ApJ...660..863T>`_.

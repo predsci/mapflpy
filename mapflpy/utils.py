@@ -508,8 +508,8 @@ def get_half_mesh(x):
     Assuming that the input x is the bounding exterior (main) mesh, this returns
     the exterior (half) mesh locations.
 
-    *** Unlike the "get_1d_mesh_properties" method in map_mesh, this routine
-        gives you the half mesh locations at the exterior, like in MAS (no clipping).
+    Unlike the "get_1d_mesh_properties" method in map_mesh, this routine
+    gives you the half mesh locations at the exterior, like in MAS (no clipping).
 
     Parameters
     ----------

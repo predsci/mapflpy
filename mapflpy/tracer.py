@@ -753,9 +753,10 @@ class Tracer(MutableMapping):
         The ``launch_points`` should be in Fortran (column-major) order, i.e., shape (3, N).
         where N is the number of launch points, and the first dimension (of size 3) corresponds
         to r, t, p coordinates in the carrington frame, such that:
-            - r (radial distance) is in R_sun,
-            - t (co-latitude) is in radians,
-            - p (longitude) is in radians.
+
+        - r (radial distance) is in R_sun,
+        - t (co-latitude) is in radians,
+        - p (longitude) is in radians.
         """
         return self._trace_directed(None, launch_points, buffer_size, **kwargs)
 
