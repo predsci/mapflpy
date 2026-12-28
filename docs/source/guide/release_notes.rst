@@ -24,6 +24,8 @@ New
   :meth:`~mapflpy.tracer.Tracer.close` and :attr:`~mapflpy.tracer.Tracer.closed`.
 - Invalid input (non-finite launch points, non-monotonic scales, unsupported staggering, missing
   files, non-positive step sizes) raises a Python exception before the Fortran code is entered.
+- For developers: ``tools/compare_performance.py`` and the ``nox -s compare`` session compare the
+  performance of two commits (see :ref:`development`), and the ``test`` extra includes ``scipy``.
 
 Changed
 ~~~~~~~
@@ -55,8 +57,9 @@ Removed
 - ``MAGNETIC_FIELD_PATHS`` from :mod:`mapflpy.globals`, which only ``TracerMP`` used.
 - The limit of one :class:`~mapflpy.tracer.Tracer` per process. Code that relied on a second
   instance raising an error no longer gets that error.
-- The ``flush_state`` decorator in :mod:`mapflpy.tracer`, and the ``run``, ``init``, ``trace`` and
-  ``print_stats`` entry points of the compiled ``mapflpy_fortran`` module (both internal).
+- The ``flush_state`` and ``check_process_state`` decorators in :mod:`mapflpy.tracer`, and the
+  ``run``, ``init``, ``trace`` and ``print_stats`` entry points of the compiled ``mapflpy_fortran``
+  module (all internal).
 
 Fixed
 ~~~~~
@@ -66,3 +69,7 @@ Fixed
   Each open line now takes its polarity from its own inner-boundary footpoint.
 - :meth:`~mapflpy.tracer.Tracer.trace_fwd` and :meth:`~mapflpy.tracer.Tracer.trace_bwd` always
   trace in the direction they name, also when several threads share one tracer.
+- The docstring of :class:`~mapflpy.globals.Traces` states the array shapes that tracing returns:
+  ``geometry`` is ``(M, 3, N)`` and ``start_pos`` and ``end_pos`` are ``(3, N)``, for ``M`` points
+  per field line and ``N`` field lines. It previously said ``(N, M, 3)`` and ``(N, 3)``. The arrays
+  themselves did not change.
