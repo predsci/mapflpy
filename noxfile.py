@@ -149,7 +149,8 @@ def repair(session: nox.Session) -> None:
 
     match platform_id:
         case "linux":
-            session.install("auditwheel")
+            # auditwheel needs patchelf >= 0.14.5; older runner images ship 0.14.3.
+            session.install("auditwheel", "patchelf")
             for whl in wheels:
                 session.run("auditwheel", "show", str(whl))
                 session.run("auditwheel", "repair", "-w", str(WHEELHOUSE_DIR), str(whl))
