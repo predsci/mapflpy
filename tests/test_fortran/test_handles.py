@@ -293,6 +293,14 @@ def load(handle):
                                   cfg["cubic"], 1.0, 300.0, False)
 
 def rss_mib():
+    # Linux carries the parent's peak RSS into a child's ru_maxrss across fork and exec,
+    # which hides the child's growth; VmHWM is the peak of this process alone.
+    if sys.platform.startswith("linux"):
+        with open("/proc/self/status") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    return int(line.split()[1]) / 1024
+        raise RuntimeError("VmHWM not found in /proc/self/status")
     import resource
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak / (1024 ** 2 if sys.platform == "darwin" else 1024)
@@ -331,7 +339,8 @@ def rss_growth_mib(
     Measure how much a repeated tracer setup grows the resident memory of a fresh process.
 
     The cycles run in a child process so that the high-water mark of the test
-    session does not hide a leak; the child reports its own peak RSS (``ru_maxrss``,
+    session does not hide a leak; the child reports its own peak RSS (``VmHWM`` on Linux, where
+    ``ru_maxrss`` includes the parent's peak, and ``ru_maxrss`` elsewhere; both are
     meaningful in a fresh process and immune to memory compression) before and after ``_LEAK_ITERATIONS`` cycles, after six warm-up cycles.
 
     Parameters
