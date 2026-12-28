@@ -308,5 +308,5 @@ these parameters should be sufficient.
     This set of parameters is modeled after the ``mapfl.in`` file. With that said,
     ``mapflpy`` does not implement all possible functionality from the original
     ``MAPFL`` Fortran, so some parameters are ignored or apply only to the file-driven
-    modes. See :ref:`parameters` for the type, default and effect of every parameter.
+    modes.
 """

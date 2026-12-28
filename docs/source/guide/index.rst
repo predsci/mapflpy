@@ -7,7 +7,6 @@ To get started with **mapflpy**, please refer to the following sections:
 
    installation
    overview
-   parameters
    development
    release_notes
 

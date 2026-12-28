@@ -82,8 +82,6 @@ allowing **Tracer** instances to behave like dictionaries. Under the hood,
 the "mapfl.in" parameters are stored in a :class:`~collections.ChainMap` which contains a set of default
 parameters, as well as any user-specified changes (or additions) to the parameters.
 
-Every parameter, with its type, default and effect in MAPFL, is documented in :ref:`parameters`.
-
 .. code-block:: python
    :linenos:
 

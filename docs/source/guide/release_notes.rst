@@ -22,8 +22,6 @@ New
   different tracers can trace at the same time from different Python threads.
 - :class:`~mapflpy.tracer.Tracer` is a context manager and gains
   :meth:`~mapflpy.tracer.Tracer.close` and :attr:`~mapflpy.tracer.Tracer.closed`.
-- A new page, :ref:`parameters`, documents every ``mapfl`` parameter: its type, default, effect in
-  MAPFL and known hazards.
 - Invalid input (non-finite launch points, non-monotonic scales, unsupported staggering, missing
   files, non-positive step sizes) raises a Python exception before the Fortran code is entered.
 
