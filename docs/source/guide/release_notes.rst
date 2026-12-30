@@ -3,6 +3,22 @@
 Release Notes
 =============
 
+2.0.1 (2026-12-30)
+------------------
+
+New
+~~~
+
+- Wheels for Python 3.14.
+
+Fixed
+~~~~~
+
+- The macOS wheels no longer abort with ``OMP: Error #15`` in a conda environment whose numpy
+  uses conda's OpenMP runtime. The extension now shares an already loaded ``libomp.dylib`` and
+  uses the copy bundled in the wheel only when there is none. A pip package that carries its
+  own ``libomp`` can still conflict (see :ref:`openmp`).
+
 2.0.0 (2026-12-28)
 ------------------
 

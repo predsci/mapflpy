@@ -16,7 +16,7 @@ requires = [
 # ----------------
 [project]
 name = "mapflpy"
-version = "2.0.0"
+version = "2.0.1"
 description = "Fast field line tracing for spherical vector fields"
 authors = [
   {name = "Predictive Science Inc.", email = "webmaster@predsci.com"},
@@ -51,6 +51,7 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Programming Language :: Python :: 3 :: Only",
   "Operating System :: Unix",
   "Operating System :: POSIX :: Linux",
