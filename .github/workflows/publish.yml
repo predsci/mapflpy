@@ -161,6 +161,7 @@ jobs:
       - name: Run tests
         run: |
           nox -s test
+          nox -s test_conda
    
 
   publish:

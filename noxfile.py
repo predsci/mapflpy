@@ -159,6 +159,10 @@ def repair(session: nox.Session) -> None:
             for whl in wheels:
                 session.run("delocate-listdeps", str(whl))
                 session.run("delocate-wheel", "-w", str(WHEELHOUSE_DIR), str(whl))
+                session.run(
+                    "python", (PROJECT_NAME_PATH / "tools" / "relink_libomp.py").as_posix(),
+                    str(WHEELHOUSE_DIR / whl.name),
+                )
         case "windows":
             session.install("delvewheel")
             for whl in wheels:
@@ -177,6 +181,37 @@ def test(session: nox.Session) -> None:
     session.chdir(tmp)
 
     # Pytest
+    session.run("pytest", PROJECT_NAME_PATH.as_posix(), *session.posargs)
+
+
+@nox.session(venv_backend='conda|mamba|micromamba', python=SYS_PYTHON, reuse_venv=False)
+def test_conda(session: nox.Session) -> None:
+    """Install the built wheel next to conda-forge's OpenMP numpy, then run pytest."""
+    session.conda_install(
+        "numpy", "libblas=*=*openblas", "libopenblas=*=*openmp*", "pip", channel="conda-forge"
+    )
+    _dist_env(session)
+    session.install(*pyproject["project"].get("optional-dependencies", {}).get("test", []))
+
+    session.run(
+        "python", "-c",
+        (
+            "import sys; "
+            "from importlib.metadata import distribution; "
+            "installer = (distribution('numpy').read_text('INSTALLER') or '').strip(); "
+            "sys.exit(None if installer == 'conda' else "
+            "f'conda numpy was replaced (installer: {installer!r})')"
+        )
+    )
+    if platform.system() == "Darwin" and not (Path(session.env_dir) / "lib" / "libomp.dylib").exists():
+        session.error("the conda env has no lib/libomp.dylib, so the OpenMP clash is not tested")
+
+    if not any((Path(session.env_dir) / "conda-meta").glob("libblas-*openblas.json")):
+        session.error("the conda env's libblas is not an OpenBLAS build")
+
+    tmp = session.create_tmp()
+    session.chdir(tmp)
+
     session.run("pytest", PROJECT_NAME_PATH.as_posix(), *session.posargs)
 
 
