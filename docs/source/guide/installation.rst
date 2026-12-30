@@ -15,6 +15,12 @@ To get started with **mapflpy**, you can install it directly from PyPI:
 
     pip install mapflpy
 
+.. note::
+
+    On macOS, some packages installed with ``pip`` cannot be used in the same process as
+    ``mapflpy``. In a ``conda`` environment, installing them from ``conda-forge`` can avoid this (see
+    :ref:`openmp`).
+
 
 Required Dependencies
 ----------------------
